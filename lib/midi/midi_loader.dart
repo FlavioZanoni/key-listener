@@ -154,6 +154,11 @@ class MidiLoader {
       tick += event.deltaTime;
 
       if (event is NoteOnEvent) {
+        // Channel 10 (index 9) is percussion by the General MIDI standard:
+        // its "pitches" are drum-kit slots, not notes. Playing them as
+        // piano tones renders hi-hat patterns as a wall of bass notes, and
+        // a drum track can win the "most notes" default-track pick.
+        if (event.channel == 9) continue;
         if (event.velocity == 0) {
           // NoteOn with velocity 0 is a NoteOff in disguise.
           closeEarliest(event.channel, event.noteNumber, tick);

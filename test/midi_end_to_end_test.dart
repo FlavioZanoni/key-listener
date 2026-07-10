@@ -55,18 +55,26 @@ Future<void> pump([int ms = 30]) =>
     Future<void>.delayed(Duration(milliseconds: ms));
 
 void main() {
-  for (final path in [
-    'test/fixtures/azumanga_op.mid',
-    'test/fixtures/Time Flows Ever Onwards.mid',
+  // (path, track picker). null picker = the song-select default (most
+  // notes). The named picker exercises the azumanga "Grand Piano" track,
+  // whose first note (G1) sits below a 61-key keyboard — the simulated
+  // player plays anything below C2 an octave up, like a real learner.
+  for (final (path, trackName) in [
+    ('test/fixtures/azumanga_op.mid', null),
+    ('test/fixtures/Time Flows Ever Onwards.mid', null),
+    ('test/fixtures/azumanga_op.mid', 'Grand Piano'),
   ]) {
-    test('wait mode advances through $path when played correctly', () async {
+    test('wait mode advances through $path (${trackName ?? 'default track'})',
+        () async {
       final file = File(path);
       if (!file.existsSync()) {
         markTestSkipped('fixture $path not present');
         return;
       }
       final song = MidiLoader.load(file.readAsBytesSync());
-      final track = defaultTrack(song);
+      final track = trackName == null
+          ? defaultTrack(song)
+          : song.tracks.firstWhere((t) => t.name == trackName).index;
 
       final controller = StreamController<Uint8List>();
       final detector = MicNoteDetector(streamFactory: () => controller.stream);
@@ -89,9 +97,11 @@ void main() {
             reason: 'step $step: nothing expected — song ended early?');
         final hitsBefore = engine.hits;
 
-        // "Play" exactly the expected notes, with a beat of silence around.
+        // "Play" the expected notes (61-key player: below C2 goes an
+        // octave up), with a beat of silence around.
+        final played = [for (final p in expected) p < 36 ? p + 12 : p];
         controller.add(silence(0.12));
-        controller.add(tone(expected, 0.5));
+        controller.add(tone(played, 0.5));
         controller.add(silence(0.25));
 
         // Give the async pipeline time to chew through the audio; keep

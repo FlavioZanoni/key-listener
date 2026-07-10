@@ -57,7 +57,14 @@ class _PracticePageState extends State<PracticePage>
   /// accompaniment when enabled, never shown — extra falling notes read as
   /// distracting clutter, not context.
   late final List<NoteEvent> _otherNotes;
-  bool _accompany = true;
+
+  /// Accompaniment defaults OFF in wait mode: the phone plays and listens
+  /// at once, and a dense accompaniment from its own speaker buries the
+  /// player's piano in the mic signal (measured: a 14-tone ring produces
+  /// ZERO detection events for a correctly-played note). Wait mode is the
+  /// note-finding mode — it needs a quiet phone. Continuous mode keeps it:
+  /// play-along is the point there, and its timing windows tolerate more.
+  late bool _accompany = widget.mode == PracticeMode.continuous;
   int _otherCursor = 0; // next _otherNotes entry to sound
   int _ownCursor = 0; // next practiced note to sound (listen mode)
   double _lastAutoPos = double.negativeInfinity;
