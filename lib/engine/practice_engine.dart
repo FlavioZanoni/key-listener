@@ -33,6 +33,13 @@ class PracticeEngine extends ChangeNotifier {
   /// otherwise the chord resets — arpeggiating through it doesn't count.
   static const int chordSpreadMs = 300;
 
+  /// Wait mode: once at least half a chord's members are verified and no
+  /// further hit arrives for this long, the rest complete automatically.
+  /// Close chord members can mask each other beyond the FFT's resolution
+  /// (a F#2+G#2 dyad is one blurred bump at this window size) — the player
+  /// is clearly playing the chord; the mic just can't prove every member.
+  static const int chordGraceMs = 700;
+
   /// Ignore blind (unverified) detections of the hit note's own harmonic
   /// pitch classes this long after a hit: those are the note's attack
   /// transients. Unrelated classes (a genuine fat-finger a semitone off)
@@ -279,6 +286,7 @@ class PracticeEngine extends ChangeNotifier {
         if (notes[i].startMs <= next) next = notes[i].startMs.toDouble();
         break;
       }
+      _completeMaskedChord();
     } else {
       // Continuous: judge notes as missed once they're past the hit window
       // plus a grace for mic detection latency (a late-arriving event may
@@ -325,6 +333,29 @@ class PracticeEngine extends ChangeNotifier {
 
   bool get _allJudged =>
       listen || mode == PracticeMode.continuous || _cursor >= notes.length;
+
+  /// Majority-heard chords complete after [chordGraceMs] of no further
+  /// hits: the unresolvable members count as played (full credit — the
+  /// masking is the detector's limitation, not the player's mistake).
+  void _completeMaskedChord() {
+    if (_chordHitIndices.isEmpty || _lastHitAt == null) return;
+    final due = _dueIndices;
+    if (due.isEmpty) return;
+    final total = due.length + _chordHitIndices.length;
+    if (_chordHitIndices.length * 2 < total) return;
+    if (DateTime.now().difference(_lastHitAt!).inMilliseconds < chordGraceMs) {
+      return;
+    }
+    for (final i in due) {
+      noteStates[i] = NoteState.hit;
+      hits++;
+      _pressedUntil[notes[i].pitch] = positionMs + flashMs;
+    }
+    _chordHitIndices.clear();
+    _chordFirstHitAt = null;
+    _advanceCursor();
+    _pushExpected();
+  }
 
   /// Skip the notes currently waited on (wait mode): marks them judged with
   /// no credit so the song can continue. The escape hatch for a note the

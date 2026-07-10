@@ -316,6 +316,22 @@ class MicNoteDetector extends NoteInput {
 
     _onsetAge = _detectOnset(mags) ? 0 : _onsetAge + 1;
 
+    // Bins that expected pitches' partials legitimately occupy (±2). The
+    // neighbor guard must not count a chord-mate's energy as evidence
+    // against a note — that's what blocked real chords (a played F#2
+    // "failing to beat" the G2 bins lit by its own chord partner).
+    final hotBins = <int>{};
+    final binWidth = sampleRate / _windowSize;
+    for (final p in _expected) {
+      final f0 = 440 * math.pow(2, (p - 69) / 12);
+      for (var k = 1; k <= _partials; k++) {
+        final b = (f0 * k / binWidth).round();
+        for (var i = b - 2; i <= b + 2; i++) {
+          hotBins.add(i);
+        }
+      }
+    }
+
     for (final pitch in _expected) {
       final (rawScore, present) = _harmonicScore(pitch, mags, meanMag);
       final score = rawScore / meanMag / _partialWeightSum;
@@ -358,7 +374,7 @@ class MicNoteDetector extends NoteInput {
       // note on its own.
       var isOn = score >= _onRatio &&
           present >= 2 &&
-          _beatsNeighbors(pitch, mags, present);
+          _beatsNeighbors(pitch, mags, present, hotBins);
 
       // Sub-octave rejection: every partial of `pitch` coincides with an
       // even harmonic of the note an octave down, so a lone lower note can
@@ -443,29 +459,38 @@ class MicNoteDetector extends NoteInput {
   /// apart, so the ±1-bin peak windows don't overlap). At bass pitches a
   /// semitone is narrower than one bin — a naive full comparison samples
   /// the note against itself and blocks low notes from ever verifying.
-  bool _beatsNeighbors(int pitch, Float64List mags, int present) {
+  bool _beatsNeighbors(
+      int pitch, Float64List mags, int present, Set<int> hotBins) {
     final binWidth = sampleRate / _windowSize;
     final f0 = 440 * math.pow(2, (pitch - 69) / 12);
     for (final neighborPitch in [pitch - 1, pitch + 1]) {
       final fn = 440 * math.pow(2, (neighborPitch - 69) / 12);
-      var own = 0.0, other = 0.0, distinct = 0;
+      var own = 0.0, other = 0.0, distinct = 0, poisoned = 0;
       for (var k = 1; k <= _partials; k++) {
         final b0 = (f0 * k / binWidth).round();
         final bn = (fn * k / binWidth).round();
         if (b0 < 1 || b0 >= mags.length - 1) break;
         if (bn < 1 || bn >= mags.length - 1) continue;
         if ((b0 - bn).abs() < 2) continue; // same/adjacent bin: no info
+        if (hotBins.contains(bn)) {
+          // A chord-mate's partial legitimately lights this bin: energy
+          // here is expected playing, not evidence of a wrong neighbour.
+          poisoned++;
+          continue;
+        }
         distinct++;
         own += math.max(mags[b0 - 1], math.max(mags[b0], mags[b0 + 1])) / k;
         other += math.max(mags[bn - 1], math.max(mags[bn], mags[bn + 1])) / k;
       }
       if (distinct == 0) {
-        // No resolvable partials against this neighbour (deepest bass):
-        // demand stronger overall evidence instead of skipping the guard.
+        // No clean evidence against this neighbour. Chord poisoning: stand
+        // aside (prominence + arming still guard). Pure bin-resolution
+        // limit (deepest bass, nothing else expected): demand stronger
+        // overall evidence instead.
         // ponytail: below ~C2 an adjacent key sits inside the same FFT
         // bins for every partial — truly indistinguishable at this window
         // size; resolving it needs a longer (slower) window for bass.
-        if (present < 3) return false;
+        if (poisoned == 0 && present < 3) return false;
         continue;
       }
       if (own < other * _neighborMargin) return false;
