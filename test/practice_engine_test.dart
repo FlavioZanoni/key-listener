@@ -407,7 +407,7 @@ void main() {
       mode: PracticeMode.wait,
       input: input,
     );
-    engine.listen = true;
+    engine.setListen(true);
     await engine.start();
 
     engine.tick(10000); // wait mode would freeze at 1000; listen free-runs
@@ -416,5 +416,44 @@ void main() {
     engine.tick(10000);
     expect(engine.finished, true);
     expect(engine.hits, 0); // nothing judged
+  });
+
+  test('turning listen off rewinds instead of bulk-judging missed notes',
+      () async {
+    final input = FakeInput();
+    final engine = PracticeEngine(
+      song: twoNoteSong(),
+      track: 0,
+      mode: PracticeMode.continuous,
+      input: input,
+    );
+    engine.setListen(true);
+    await engine.start();
+
+    engine.tick(2500 + 1800); // listened past note 0
+    engine.setListen(false); // back to playing: fresh run from the top
+    expect(engine.positionMs, -2500);
+    engine.tick(100);
+    expect(engine.misses, 0); // nothing retroactively judged
+    expect(engine.noteStates[0], NoteState.upcoming);
+  });
+
+  test('a wrong note off the hit\'s harmonics still counts right after a hit',
+      () async {
+    final input = FakeInput();
+    final engine = PracticeEngine(
+      song: twoNoteSong(),
+      track: 0,
+      mode: PracticeMode.continuous,
+      input: input,
+    );
+    await engine.start();
+
+    engine.tick(2500 + 1000);
+    await input.play(60); // hit
+    expect(engine.streak, 1);
+    await input.play(61); // fat-finger a semitone off: NOT a harmonic
+    expect(engine.streak, 0); // real wrong note: counts
+    expect(engine.wrongPitches, {61});
   });
 }

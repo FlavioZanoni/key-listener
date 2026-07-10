@@ -33,9 +33,12 @@ class PracticeEngine extends ChangeNotifier {
   /// otherwise the chord resets — arpeggiating through it doesn't count.
   static const int chordSpreadMs = 300;
 
-  /// Ignore blind (unverified) detections this long after a verified hit:
-  /// they're almost always the hit note's own attack transients.
-  static const int blindSuppressMs = 400;
+  /// Ignore blind (unverified) detections of the hit note's own harmonic
+  /// pitch classes this long after a hit: those are the note's attack
+  /// transients. Unrelated classes (a genuine fat-finger a semitone off)
+  /// are NOT suppressed — swallowing real wrong notes corrupts lesson
+  /// stars.
+  static const int blindSuppressMs = 250;
 
   final PracticeMode mode;
   final NoteInput input;
@@ -78,7 +81,21 @@ class PracticeEngine extends ChangeNotifier {
 
   /// Listen-through mode: the clock free-runs, nothing is judged, and the
   /// page sounds the notes so the learner can hear the piece first.
-  bool listen = false;
+  bool get listen => _listen;
+  bool _listen = false;
+
+  /// Turning listen OFF rewinds to the top for a clean run: notes that
+  /// scrolled past unjudged during listening would otherwise all be
+  /// bulk-judged as missed on the next tick.
+  void setListen(bool value) {
+    if (value == _listen) return;
+    _listen = value;
+    if (!value) {
+      _jumpTo(-leadInMs.toDouble());
+      finished = false;
+    }
+    notifyListeners();
+  }
 
   int? lastHeardPitch; // live mic feedback for the HUD
   DateTime? lastHeardAt; // when it was heard, for fading the indicator
@@ -97,6 +114,7 @@ class PracticeEngine extends ChangeNotifier {
   final int _songEndMs;
 
   DateTime? _lastHitAt; // wall time of the last hit (blind suppression)
+  int? _lastHitPitch;
   final Map<int, DateTime> _autoPlayedUntil = {}; // pitch class -> expiry
 
   // Wait-mode chord simultaneity tracking.
@@ -220,6 +238,12 @@ class PracticeEngine extends ChangeNotifier {
         noteStates[i] = NoteState.upcoming;
       }
     }
+    // Score and grades can't be attributed per note, so a backward jump
+    // resets them outright — a loop lap is practice, not accumulation.
+    // bestStreak survives as "best this session".
+    score = 0;
+    streak = 0;
+    gradeCounts.clear();
     _chordHitIndices.clear();
     _chordFirstHitAt = null;
     _cursor = 0;
@@ -306,8 +330,10 @@ class PracticeEngine extends ChangeNotifier {
   /// blind mic detections of that pitch class briefly, so speaker audio
   /// picked up by the mic isn't judged as a wrong note.
   void noteAutoPlayed(int pitch) {
+    // Matches how long a synthesized tone stays audible to the mic; a
+    // longer window would swallow the player's genuine wrong notes.
     _autoPlayedUntil[pitch % 12] =
-        DateTime.now().add(const Duration(milliseconds: 2000));
+        DateTime.now().add(const Duration(milliseconds: 800));
   }
 
   void _advanceCursor() {
@@ -380,6 +406,7 @@ class PracticeEngine extends ChangeNotifier {
       streak++;
       if (streak > bestStreak) bestStreak = streak;
       _lastHitAt = DateTime.now();
+      _lastHitPitch = notes[matched].pitch;
       // Flash the note's own key, so the feedback lands where the falling
       // block is even when the heard octave differs.
       _pressedUntil[notes[matched].pitch] = positionMs + flashMs;
@@ -390,10 +417,18 @@ class PracticeEngine extends ChangeNotifier {
       // pitch or its octave twin). Unmatched, it's a duplicate or late
       // arrival — never evidence of a wrong note. Ignore silently.
     } else {
-      // Blind (unverified) detections right after a hit are usually the hit
-      // note's own attack transients; ones matching app-sounded pitches are
-      // the speaker. Neither is the player playing a wrong note.
-      final wasJustHit = _lastHitAt != null &&
+      // Blind (unverified) detections right after a hit that sit on the hit
+      // note's harmonic pitch classes (unison/octave +0, fifth +7, third
+      // +4 — where partials 2..5 land) are its attack transients; ones
+      // matching app-sounded pitches are the speaker. Neither is the
+      // player playing a wrong note. Anything else — e.g. a fat-finger a
+      // semitone off — is real and must flash and count.
+      final hitClass = _lastHitPitch != null ? _lastHitPitch! % 12 : null;
+      final heardClass = heard.pitch % 12;
+      final harmonicOfHit = hitClass != null &&
+          {0, 4, 7}.contains((heardClass - hitClass) % 12);
+      final wasJustHit = harmonicOfHit &&
+          _lastHitAt != null &&
           DateTime.now().difference(_lastHitAt!).inMilliseconds <
               blindSuppressMs;
       final autoExpiry = _autoPlayedUntil[heard.pitch % 12];

@@ -343,7 +343,7 @@ class _PracticePageState extends State<PracticePage>
             IconButton(
               tooltip: 'Listen (the app plays the song)',
               onPressed: () => setState(() {
-                _engine.listen = !_engine.listen;
+                _engine.setListen(!_engine.listen);
               }),
               icon: Icon(Icons.headphones,
                   color:

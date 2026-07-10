@@ -50,22 +50,29 @@ class TonePlayer {
         return file.path;
       });
 
+  bool _disposed = false;
+
   /// Plays a short synthesized piano-like tone for [midi] (21..108).
   ///
   /// Fire-and-forget; safe to call rapidly for melodies and chords.
   Future<void> play(int midi, {double volume = 1.0}) async {
     await _initPool();
     final path = await _fileFor(midi);
+    // The page may have been popped while we awaited the file write;
+    // touching a disposed player throws.
+    if (_disposed) return;
 
     final AudioPlayer player = _pool[_nextPlayer];
     _nextPlayer = (_nextPlayer + 1) % _pool.length;
 
     await player.stop();
+    if (_disposed) return;
     await player.play(DeviceFileSource(path),
         volume: volume.clamp(0.0, 1.0));
   }
 
   Future<void> dispose() async {
+    _disposed = true;
     for (final AudioPlayer player in _pool) {
       await player.dispose();
     }

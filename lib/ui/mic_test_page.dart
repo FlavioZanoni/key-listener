@@ -95,7 +95,7 @@ class _MicTestPageState extends State<MicTestPage> {
     });
   }
 
-  void _startCalibration() {
+  Future<void> _startCalibration() async {
     setState(() {
       _calibrating = true;
       _strikes.clear();
@@ -104,7 +104,10 @@ class _MicTestPageState extends State<MicTestPage> {
       _calibrationResult = null;
       _error = null;
     });
-    _restartDetector(expected: _calibrationTargets);
+    // Sample only once the fresh detector is live: the old instance's
+    // frozen lastScores would otherwise read as a phantom first strike.
+    await _restartDetector(expected: _calibrationTargets);
+    if (!mounted || !_calibrating) return;
     _calibrationTimer = Timer.periodic(
         const Duration(milliseconds: 50), (_) => _sampleCalibration());
   }

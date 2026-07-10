@@ -110,6 +110,13 @@ class MicNoteDetector extends NoteInput {
   final Map<int, int> _above = {};
   final Map<int, int> _below = {};
 
+  /// Rising-edge gate: a pitch may only emit a note-on if it has been heard
+  /// quiet — or had a fresh attack — since it became expected. Energy that
+  /// was already ringing when the expectation arrived (a previous note's
+  /// harmonics, e.g. a held C4 fully covering an expected C5) can never
+  /// satisfy it, no matter how well it scores.
+  final Map<int, bool> _armed = {};
+
   /// Short raw-score history per pitch (~6 hops ≈ 140ms). A restrike's
   /// energy ramp is smeared across overlapping windows, so retrigger
   /// compares against the oldest entry, not the previous frame.
@@ -118,6 +125,7 @@ class MicNoteDetector extends NoteInput {
 
   Float64List? _prevMags;
   double _fluxAvg = 0;
+  bool _live = false; // true once any audio frame has been processed
 
   // Blind-YIN debounce (wrong-note feedback).
   int? _yinRunNote;
@@ -163,13 +171,17 @@ class MicNoteDetector extends NoteInput {
     if (setEquals(pitches, _expected)) return;
     _expected = Set.of(pitches);
     // Fresh expectations start disarmed so an already-ringing note from the
-    // previous step can't instantly satisfy the new one.
+    // previous step can't instantly satisfy the new one. Before the first
+    // audio frame nothing can be ringing, so pre-session expectations start
+    // armed.
     for (final p in _expected) {
       _above[p] = 0;
       _below[p] = 0;
+      _armed[p] = !_live;
     }
     _emitted.retainAll(_expected);
     _sounding.retainAll(_expected);
+    lastScores.removeWhere((p, _) => !_expected.contains(p));
   }
 
   @override
@@ -220,10 +232,17 @@ class MicNoteDetector extends NoteInput {
     _emitted.clear();
     _above.clear();
     _below.clear();
+    // A (re)start opens a fresh mic session: nothing can already be
+    // ringing, so every expected pitch starts armed.
+    _armed.clear();
+    for (final p in _expected) {
+      _armed[p] = true;
+    }
     _scoreHistory.clear();
     _onsetAge = 1 << 20;
     _prevMags = null;
     _fluxAvg = 0;
+    _live = false;
     _yinRunNote = null;
     _yinRunCount = 0;
     _yinRunEmitted = false;
@@ -256,6 +275,7 @@ class MicNoteDetector extends NoteInput {
 
   Future<void> _processWindow(List<double> window) async {
     if (_controller.isClosed) return;
+    _live = true;
 
     var sumSquares = 0.0;
     for (final s in window) {
@@ -319,12 +339,26 @@ class MicNoteDetector extends NoteInput {
       if (hist.length > 6) hist.removeAt(0);
       lastScores[pitch] = score;
 
+      // Rising-edge arm: quiet since the expectation was set, or a fresh
+      // attack (onset + this pitch's own raw energy jumping over its
+      // recent level). A pitch with no history yet stays disarmed until
+      // one of those — steady leftover ringing must never arm it.
+      if (!(_armed[pitch] ?? false)) {
+        if (score < _onRatio) {
+          _armed[pitch] = true;
+        } else if (_onsetAge <= 3 &&
+            baseline > 0 &&
+            rawScore > baseline * _retriggerBoost) {
+          _armed[pitch] = true;
+        }
+      }
+
       // `present >= 2` kills harmonic-coincidence false positives: a single
       // shared partial (e.g. F4's 3rd harmonic == C4's 4th) can't verify a
       // note on its own.
       var isOn = score >= _onRatio &&
           present >= 2 &&
-          _beatsNeighbors(pitch, mags);
+          _beatsNeighbors(pitch, mags, present);
 
       // Sub-octave rejection: every partial of `pitch` coincides with an
       // even harmonic of the note an octave down, so a lone lower note can
@@ -367,7 +401,9 @@ class MicNoteDetector extends NoteInput {
         _above[pitch] = 0;
       }
 
-      if ((_above[pitch] ?? 0) >= _onFrames && !_emitted.contains(pitch)) {
+      if ((_above[pitch] ?? 0) >= _onFrames &&
+          (_armed[pitch] ?? false) &&
+          !_emitted.contains(pitch)) {
         _emitted.add(pitch);
         _sounding.add(pitch);
         if (!_controller.isClosed) {
@@ -389,6 +425,7 @@ class MicNoteDetector extends NoteInput {
   void _handleSilentFrame() {
     _prevMags = null;
     for (final p in _expected) {
+      _armed[p] = true; // heard quiet: the next rise is a real attack
       _below[p] = (_below[p] ?? 0) + 1;
       _above[p] = 0;
       if (_sounding.contains(p) && (_below[p] ?? 0) >= _offFrames) {
@@ -406,7 +443,7 @@ class MicNoteDetector extends NoteInput {
   /// apart, so the ±1-bin peak windows don't overlap). At bass pitches a
   /// semitone is narrower than one bin — a naive full comparison samples
   /// the note against itself and blocks low notes from ever verifying.
-  bool _beatsNeighbors(int pitch, Float64List mags) {
+  bool _beatsNeighbors(int pitch, Float64List mags, int present) {
     final binWidth = sampleRate / _windowSize;
     final f0 = 440 * math.pow(2, (pitch - 69) / 12);
     for (final neighborPitch in [pitch - 1, pitch + 1]) {
@@ -422,9 +459,15 @@ class MicNoteDetector extends NoteInput {
         own += math.max(mags[b0 - 1], math.max(mags[b0], mags[b0 + 1])) / k;
         other += math.max(mags[bn - 1], math.max(mags[bn], mags[bn + 1])) / k;
       }
-      // No resolvable partials (very low notes): can't distinguish, so
-      // don't block — `present >= 2` still guards against transients.
-      if (distinct == 0) continue;
+      if (distinct == 0) {
+        // No resolvable partials against this neighbour (deepest bass):
+        // demand stronger overall evidence instead of skipping the guard.
+        // ponytail: below ~C2 an adjacent key sits inside the same FFT
+        // bins for every partial — truly indistinguishable at this window
+        // size; resolving it needs a longer (slower) window for bass.
+        if (present < 3) return false;
+        continue;
+      }
       if (own < other * _neighborMargin) return false;
     }
     return true;

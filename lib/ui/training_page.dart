@@ -71,7 +71,10 @@ class _TrainingPageState extends State<TrainingPage> {
         ),
       ),
     );
-    if (result == null || result.hits < result.total) return; // aborted early
+    // Null = backed out mid-song (no results screen). A finished run always
+    // records stars — continuous lessons legitimately end with misses, and
+    // requiring hits == total would block their progression forever.
+    if (result == null) return;
 
     final stars = TrainingProgress.starsFor(result.wrongCount);
     final progress = await TrainingProgress.record(lesson.id, stars);
