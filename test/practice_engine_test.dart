@@ -399,6 +399,25 @@ void main() {
     expect(engine.wrongPitches, isEmpty);
   });
 
+  test('skipDue unblocks a waited note without crediting it', () async {
+    final input = FakeInput();
+    final engine = PracticeEngine(
+      song: twoNoteSong(),
+      track: 0,
+      mode: PracticeMode.wait,
+      input: input,
+    );
+    await engine.start();
+    engine.tick(10000); // frozen at note 0
+    expect(engine.expectedPitches, {60});
+
+    engine.skipDue();
+    expect(engine.hits, 0);
+    expect(engine.struggles[60], 1);
+    engine.tick(10000); // clock moves on to note 1
+    expect(engine.expectedPitches, {62});
+  });
+
   test('listen mode free-runs without judging', () async {
     final input = FakeInput();
     final engine = PracticeEngine(

@@ -326,6 +326,23 @@ class PracticeEngine extends ChangeNotifier {
   bool get _allJudged =>
       listen || mode == PracticeMode.continuous || _cursor >= notes.length;
 
+  /// Skip the notes currently waited on (wait mode): marks them judged with
+  /// no credit so the song can continue. The escape hatch for a note the
+  /// player can't play or the mic won't hear — being hard-stuck teaches
+  /// nothing.
+  void skipDue() {
+    if (mode != PracticeMode.wait) return;
+    for (final i in _dueIndices) {
+      noteStates[i] = NoteState.missed;
+      struggles[notes[i].pitch] = (struggles[notes[i].pitch] ?? 0) + 1;
+    }
+    _chordHitIndices.clear();
+    _chordFirstHitAt = null;
+    _advanceCursor();
+    _pushExpected();
+    notifyListeners();
+  }
+
   /// The app itself sounded [pitch] (accompaniment / listen mode): ignore
   /// blind mic detections of that pitch class briefly, so speaker audio
   /// picked up by the mic isn't judged as a wrong note.

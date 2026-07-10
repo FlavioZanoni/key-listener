@@ -100,12 +100,29 @@ class _PracticePageState extends State<PracticePage>
     _clickAccent = accent;
   }
 
+  double _prevPosMs = double.negativeInfinity;
+  DateTime _posChangedAt = DateTime.now();
+
   void _onTick(Duration elapsed) {
     final delta = (elapsed - _lastElapsed).inMicroseconds / 1000.0;
     _lastElapsed = elapsed;
     _engine.tick(delta);
+    if (_engine.positionMs != _prevPosMs) {
+      _prevPosMs = _engine.positionMs;
+      _posChangedAt = DateTime.now();
+    }
     _autoPlay();
   }
+
+  /// Wait mode has been frozen on the same notes for a while: the player is
+  /// stuck — time to show diagnostics instead of silence.
+  bool get _stuck =>
+      widget.mode == PracticeMode.wait &&
+      _engine.running &&
+      !_engine.finished &&
+      !_engine.listen &&
+      _engine.expectedPitches.isNotEmpty &&
+      DateTime.now().difference(_posChangedAt).inSeconds >= 5;
 
   /// Sounds app-played notes as they cross the hit line: the other hand's
   /// accompaniment, and (in listen mode) the practiced track itself.
@@ -235,7 +252,7 @@ class _PracticePageState extends State<PracticePage>
                 ),
                 _hud(context),
                 _heardIndicator(),
-                _almostHint(),
+                if (_stuck) _stuckPanel() else _almostHint(),
                 if (_engine.positionMs < 0 && _engine.running) _countIn(),
                 if (_engine.finished) _results(context),
               ],
@@ -439,6 +456,72 @@ class _PracticePageState extends State<PracticePage>
             style: TextStyle(
                 color: Colors.amberAccent.withValues(alpha: 0.9),
                 fontSize: 13),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Diagnostics shown after being frozen on the same notes for a while:
+  /// what the game wants, what the mic hears, and how strong the signal is
+  /// relative to the trigger — plus an escape hatch. Turns "it's stuck and
+  /// silent" into something the player (and a bug report) can act on.
+  Widget _stuckPanel() {
+    final expected = _engine.expectedPitches.toList()..sort();
+    final expectedNames =
+        expected.map(widget.settings.noteName).join(' + ');
+    final strict = _engine.octaveStrict;
+
+    final heard = _engine.lastHeardPitch;
+    final heardAt = _engine.lastHeardAt;
+    final heardAge =
+        heardAt == null ? null : DateTime.now().difference(heardAt).inSeconds;
+    final heardLine = heard == null
+        ? 'Mic has heard: nothing yet'
+        : 'Mic last heard: ${widget.settings.noteName(heard)}'
+            '${heardAge != null && heardAge >= 1 ? ' (${heardAge}s ago)' : ''}';
+
+    var best = 0.0;
+    for (final s in _detector.lastScores.values) {
+      if (s > best) best = s;
+    }
+    final pct = (best / _detector.onThreshold * 100).clamp(0, 999).round();
+
+    return SafeArea(
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: Padding(
+          padding: const EdgeInsets.only(top: 58),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            decoration: BoxDecoration(
+              color: Colors.black54,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.amberAccent.withValues(alpha: 0.4)),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Waiting for: $expectedNames'
+                  '${strict ? '  (exact octave required)' : ''}',
+                  style: const TextStyle(
+                      color: Colors.white, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '$heardLine · signal $pct% of trigger',
+                  style: const TextStyle(color: Colors.white70, fontSize: 13),
+                ),
+                TextButton(
+                  onPressed: () {
+                    _engine.skipDue();
+                    _posChangedAt = DateTime.now();
+                  },
+                  child: const Text('Skip this note'),
+                ),
+              ],
+            ),
           ),
         ),
       ),
