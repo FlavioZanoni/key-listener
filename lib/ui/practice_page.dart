@@ -53,8 +53,9 @@ class _PracticePageState extends State<PracticePage>
 
   final TonePlayer _tones = TonePlayer();
 
-  /// Non-practiced tracks (the "other hand"), sorted by startMs: shown
-  /// dimmed and optionally sounded as accompaniment.
+  /// Non-practiced tracks (the "other hand"), sorted by startMs: sounded as
+  /// accompaniment when enabled, never shown — extra falling notes read as
+  /// distracting clutter, not context.
   late final List<NoteEvent> _otherNotes;
   bool _accompany = true;
   int _otherCursor = 0; // next _otherNotes entry to sound
@@ -209,7 +210,6 @@ class _PracticePageState extends State<PracticePage>
                         positionMs: _engine.positionMs,
                         layout: layout,
                         showNoteNames: widget.settings.showNoteNames,
-                        otherNotes: _otherNotes,
                       ),
                     ),
                     SizedBox(

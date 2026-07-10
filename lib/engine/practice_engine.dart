@@ -144,7 +144,7 @@ class PracticeEngine extends ChangeNotifier {
   /// Score-informed hint for the input: what it should listen for right now.
   void _pushExpected() {
     if (mode == PracticeMode.wait) {
-      input.setExpected(expectedPitches);
+      input.setExpected(_withOctaves(expectedPitches));
       return;
     }
     final exp = <int>{};
@@ -155,7 +155,24 @@ class PracticeEngine extends ChangeNotifier {
         exp.add(notes[i].pitch);
       }
     }
-    input.setExpected(exp);
+    input.setExpected(_withOctaves(exp));
+  }
+
+  /// Octave-lenient matching only works if the detector is listening in the
+  /// octave the player actually uses — MIDI songs often sit an octave away
+  /// from a 61-key keyboard's comfortable range. So the detector hint
+  /// includes each expected pitch's octave neighbours; whichever variant
+  /// verifies, [_pitchMatches] maps it back to the song's note. Strict mode
+  /// listens for the exact pitches only.
+  Set<int> _withOctaves(Set<int> pitches) {
+    if (octaveStrict) return pitches;
+    return {
+      for (final p in pitches) ...[
+        p,
+        if (p - 12 >= 21) p - 12,
+        if (p + 12 <= 108) p + 12,
+      ],
+    };
   }
 
   double get progress =>
@@ -368,6 +385,10 @@ class PracticeEngine extends ChangeNotifier {
       _pressedUntil[notes[matched].pitch] = positionMs + flashMs;
       _advanceCursor();
       _pushExpected();
+    } else if (heard.verified) {
+      // A verified note is one we asked the detector to find (an expected
+      // pitch or its octave twin). Unmatched, it's a duplicate or late
+      // arrival — never evidence of a wrong note. Ignore silently.
     } else {
       // Blind (unverified) detections right after a hit are usually the hit
       // note's own attack transients; ones matching app-sounded pitches are

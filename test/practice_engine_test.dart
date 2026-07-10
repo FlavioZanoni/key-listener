@@ -8,6 +8,10 @@ import 'package:key_listener/ui/falling_notes_view.dart' show NoteState;
 
 class FakeInput extends NoteInput {
   final _controller = StreamController<DetectedNote>.broadcast();
+  Set<int> lastExpected = const {};
+
+  @override
+  void setExpected(Set<int> pitches) => lastExpected = pitches;
 
   @override
   Stream<DetectedNote> get notes => _controller.stream;
@@ -20,9 +24,11 @@ class FakeInput extends NoteInput {
 
   /// [onsetAgoMs] backdates the note's estimated onset, simulating mic
   /// detection latency (DetectedNote.at is onset time, not emission time).
-  Future<void> play(int pitch, {int onsetAgoMs = 0}) async {
+  Future<void> play(int pitch,
+      {int onsetAgoMs = 0, bool verified = false}) async {
     _controller.add(DetectedNote(
-        pitch, DateTime.now().subtract(Duration(milliseconds: onsetAgoMs))));
+        pitch, DateTime.now().subtract(Duration(milliseconds: onsetAgoMs)),
+        verified: verified));
     await Future<void>.delayed(Duration.zero);
   }
 }
@@ -329,6 +335,53 @@ void main() {
     engine.noteAutoPlayed(55); // the app just sounded G3 (accompaniment)
     await input.play(55); // the mic hears our own speaker
     expect(engine.struggles, isEmpty); // not attributed as a fumble
+    expect(engine.wrongPitches, isEmpty);
+  });
+
+  test('detector hint spans octave neighbours unless octave-strict', () async {
+    final input = FakeInput();
+    final engine = PracticeEngine(
+      song: twoNoteSong(),
+      track: 0,
+      mode: PracticeMode.wait,
+      input: input,
+    );
+    await engine.start();
+    engine.tick(10000); // frozen at note 0 (pitch 60)
+    // Lenient: the detector listens an octave either side too, so playing
+    // in a different octave than the MIDI file still produces events.
+    expect(input.lastExpected, {48, 60, 72});
+
+    final strictInput = FakeInput();
+    final strict = PracticeEngine(
+      song: twoNoteSong(),
+      track: 0,
+      mode: PracticeMode.wait,
+      input: strictInput,
+      octaveStrict: true,
+    );
+    await strict.start();
+    strict.tick(10000);
+    expect(strictInput.lastExpected, {60});
+  });
+
+  test('an unmatched verified note is never judged wrong', () async {
+    final input = FakeInput();
+    final engine = PracticeEngine(
+      song: twoNoteSong(),
+      track: 0,
+      mode: PracticeMode.continuous,
+      input: input,
+    );
+    await engine.start();
+
+    engine.tick(2500 + 1000);
+    await input.play(60); // octave variant A verifies and hits
+    expect(engine.streak, 1);
+    // The octave twin verifies a moment later (both were in the detector
+    // hint) but the note is already hit: duplicate, not a wrong note.
+    await input.play(72, verified: true);
+    expect(engine.streak, 1);
     expect(engine.wrongPitches, isEmpty);
   });
 

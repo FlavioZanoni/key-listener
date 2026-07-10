@@ -1,44 +1,68 @@
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:audioplayers/audioplayers.dart';
+import 'package:path_provider/path_provider.dart';
 
 /// Plays short synthesized piano-like tones for MIDI note numbers.
 ///
 /// There is no reference piano audio bundled with the app, so this
-/// synthesizes a simple additive-harmonic tone per pitch, caches the
-/// resulting WAV bytes, and plays them back through a small round-robin
-/// pool of [AudioPlayer] instances so overlapping notes/chords don't cut
-/// each other off.
+/// synthesizes a simple additive-harmonic tone per pitch, caches it as a
+/// small WAV file in the temp dir, and plays it through a round-robin pool
+/// of low-latency [AudioPlayer]s (SoundPool on Android: preloaded, instant,
+/// built for rapid short overlapping clips — a MediaPlayer-per-note approach
+/// adds 50-150ms prepare latency and clicks whenever a busy player is
+/// restarted, which mangles dense accompaniment).
 class TonePlayer {
   TonePlayer();
 
   static const int _sampleRate = 22050;
-  static const int _poolSize = 8;
+  static const int _poolSize = 12;
 
-  final Map<int, Uint8List> _cache = <int, Uint8List>{};
+  /// Per-pitch temp WAV file, written once. A Future so concurrent first
+  /// plays of the same pitch don't race the write.
+  final Map<int, Future<String>> _files = <int, Future<String>>{};
+  Directory? _tmpDir;
+
   final List<AudioPlayer> _pool = List<AudioPlayer>.generate(
     _poolSize,
     (_) => AudioPlayer(playerId: 'tone_player_${_identityCounter++}'),
   );
   int _nextPlayer = 0;
+  Future<void>? _poolInit;
 
   static int _identityCounter = 0;
+
+  Future<void> _initPool() => _poolInit ??= Future.wait([
+        for (final p in _pool) ...[
+          p.setPlayerMode(PlayerMode.lowLatency),
+          p.setReleaseMode(ReleaseMode.stop),
+        ],
+      ]);
+
+  Future<String> _fileFor(int midi) =>
+      _files.putIfAbsent(midi, () async {
+        final dir = _tmpDir ??= await getTemporaryDirectory();
+        final file = File('${dir.path}/key_listener_tone_$midi.wav');
+        await file.writeAsBytes(
+            synthesizePianoWav(midi, sampleRate: _sampleRate));
+        return file.path;
+      });
 
   /// Plays a short synthesized piano-like tone for [midi] (21..108).
   ///
   /// Fire-and-forget; safe to call rapidly for melodies and chords.
   Future<void> play(int midi, {double volume = 1.0}) async {
-    final Uint8List bytes = _cache.putIfAbsent(
-      midi,
-      () => synthesizePianoWav(midi, sampleRate: _sampleRate),
-    );
+    await _initPool();
+    final path = await _fileFor(midi);
 
     final AudioPlayer player = _pool[_nextPlayer];
     _nextPlayer = (_nextPlayer + 1) % _pool.length;
 
     await player.stop();
-    await player.play(BytesSource(bytes), volume: volume.clamp(0.0, 1.0));
+    await player.play(DeviceFileSource(path),
+        volume: volume.clamp(0.0, 1.0));
   }
 
   Future<void> dispose() async {
@@ -73,10 +97,15 @@ class TonePlayer {
       final double time = n / sampleRate;
       double value = 0.0;
       for (int k = 1; k <= harmonics; k++) {
-        value += (1.0 / k) * math.sin(2 * math.pi * f0 * k * time);
+        // Higher harmonics decay faster than the fundamental — a struck
+        // piano string darkens as it rings. Equal-rate decay sounds like a
+        // buzzy organ instead.
+        final double harmonicDecay = decayTime / (1 + 0.5 * (k - 1));
+        value += (1.0 / k) *
+            math.exp(-time / harmonicDecay) *
+            math.sin(2 * math.pi * f0 * k * time);
       }
-      final double envelope = math.exp(-time / decayTime);
-      double sample = value * envelope;
+      double sample = value;
 
       if (n < attackSamples && attackSamples > 0) {
         sample *= n / attackSamples;
