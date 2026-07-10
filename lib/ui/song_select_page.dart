@@ -219,6 +219,12 @@ class _SongSelectPageState extends State<SongSelectPage> {
                       update(() => _settings.yamahaNaming = s.first),
                 ),
                 const SizedBox(height: 16),
+                const Text(
+                    'A USB MIDI keyboard (USB-TO-HOST port) is used '
+                    'automatically whenever one is connected — exact and '
+                    'instant. The settings below apply to the microphone.',
+                    style: TextStyle(fontSize: 12, color: Colors.white54)),
+                const SizedBox(height: 8),
                 Text('Mic sensitivity (${_settings.micFactor.toStringAsFixed(1)})',
                     style: const TextStyle(color: Colors.white60)),
                 const SizedBox(height: 4),

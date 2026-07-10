@@ -4,7 +4,7 @@ import 'package:flutter/scheduler.dart';
 
 import '../audio/tone_player.dart';
 import '../engine/practice_engine.dart';
-import '../input/mic_note_detector.dart';
+import '../input/auto_note_input.dart';
 import '../models/song.dart';
 import '../settings.dart';
 import 'falling_notes_view.dart';
@@ -58,28 +58,30 @@ class _PracticePageState extends State<PracticePage>
   /// distracting clutter, not context.
   late final List<NoteEvent> _otherNotes;
 
-  /// Accompaniment defaults OFF in wait mode: the phone plays and listens
-  /// at once, and a dense accompaniment from its own speaker buries the
-  /// player's piano in the mic signal (measured: a 14-tone ring produces
+  /// Accompaniment defaults OFF in mic-input wait mode: the phone plays and
+  /// listens at once, and a dense accompaniment from its own speaker buries
+  /// the player's piano in the mic signal (measured: a 14-tone ring produces
   /// ZERO detection events for a correctly-played note). Wait mode is the
-  /// note-finding mode — it needs a quiet phone. Continuous mode keeps it:
-  /// play-along is the point there, and its timing windows tolerate more.
+  /// note-finding mode — it needs a quiet phone. Continuous mode keeps it,
+  /// and when a MIDI keyboard connects it turns on everywhere (no mic to
+  /// interfere with) unless the player has toggled it themselves.
   late bool _accompany = widget.mode == PracticeMode.continuous;
+  bool _accompanyTouched = false;
   int _otherCursor = 0; // next _otherNotes entry to sound
   int _ownCursor = 0; // next practiced note to sound (listen mode)
   double _lastAutoPos = double.negativeInfinity;
 
-  late final MicNoteDetector _detector;
+  late final AutoNoteInput _input;
 
   @override
   void initState() {
     super.initState();
-    _detector = MicNoteDetector(sensitivity: widget.settings.micFactor);
+    _input = AutoNoteInput(micSensitivity: widget.settings.micFactor);
     _engine = PracticeEngine(
       song: widget.song,
       track: widget.track,
       mode: widget.mode,
-      input: _detector,
+      input: _input,
       octaveStrict: widget.octaveStrict ?? widget.settings.octaveStrict,
     );
     _otherNotes = [
@@ -117,6 +119,11 @@ class _PracticePageState extends State<PracticePage>
     if (_engine.positionMs != _prevPosMs) {
       _prevPosMs = _engine.positionMs;
       _posChangedAt = DateTime.now();
+    }
+    // A MIDI keyboard means no mic to protect: enable the music unless the
+    // player has expressed a preference.
+    if (_input.midiActive && !_accompanyTouched && !_accompany) {
+      _accompany = true;
     }
     _autoPlay();
   }
@@ -378,7 +385,10 @@ class _PracticePageState extends State<PracticePage>
             if (_otherNotes.isNotEmpty)
               IconButton(
                 tooltip: 'Play the other hand',
-                onPressed: () => setState(() => _accompany = !_accompany),
+                onPressed: () => setState(() {
+                  _accompany = !_accompany;
+                  _accompanyTouched = true;
+                }),
                 icon: Icon(Icons.piano,
                     color: _accompany ? Colors.cyanAccent : Colors.white30),
               ),
@@ -437,7 +447,9 @@ class _PracticePageState extends State<PracticePage>
   /// expected notes (to avoid duplicate events), so near-miss playing
   /// produces no feedback anywhere.
   Widget _almostHint() {
-    if (widget.mode != PracticeMode.wait ||
+    final detector = _input.micDetector;
+    if (detector == null ||
+        widget.mode != PracticeMode.wait ||
         _engine.listen ||
         !_engine.running ||
         _engine.finished ||
@@ -445,10 +457,10 @@ class _PracticePageState extends State<PracticePage>
       return const SizedBox.shrink();
     }
     var best = 0.0;
-    for (final s in _detector.lastScores.values) {
+    for (final s in detector.lastScores.values) {
       if (s > best) best = s;
     }
-    final ratio = best / _detector.onThreshold;
+    final ratio = best / detector.onThreshold;
     // Broadband room noise scores ~1/3 of the default threshold; only show
     // for genuinely-almost signals.
     if (ratio < 0.55 || ratio >= 1.0) return const SizedBox.shrink();
@@ -488,11 +500,22 @@ class _PracticePageState extends State<PracticePage>
         : 'Mic last heard: ${widget.settings.noteName(heard)}'
             '${heardAge != null && heardAge >= 1 ? ' (${heardAge}s ago)' : ''}';
 
-    var best = 0.0;
-    for (final s in _detector.lastScores.values) {
-      if (s > best) best = s;
+    final detector = _input.micDetector;
+    final String signalLine;
+    if (detector != null) {
+      var best = 0.0;
+      for (final s in detector.lastScores.values) {
+        if (s > best) best = s;
+      }
+      final pct =
+          (best / detector.onThreshold * 100).clamp(0, 999).round();
+      signalLine = '$heardLine · signal $pct% of trigger';
+    } else {
+      final device = _input.midiDeviceName;
+      signalLine = device != null
+          ? '$heardLine · MIDI: $device'
+          : 'MIDI: no keyboard found — check the USB cable';
     }
-    final pct = (best / _detector.onThreshold * 100).clamp(0, 999).round();
 
     return SafeArea(
       child: Align(
@@ -517,7 +540,7 @@ class _PracticePageState extends State<PracticePage>
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  '$heardLine · signal $pct% of trigger',
+                  signalLine,
                   style: const TextStyle(color: Colors.white70, fontSize: 13),
                 ),
                 TextButton(
