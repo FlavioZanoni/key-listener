@@ -1,0 +1,29 @@
+/// A detected note-on from whatever input source is active.
+class DetectedNote {
+  final int pitch; // MIDI note number
+  final DateTime at;
+
+  /// True when the note was confirmed score-informed (harmonic verification
+  /// of a pitch the game expected), false for blind pitch detection.
+  final bool verified;
+
+  const DetectedNote(this.pitch, this.at, {this.verified = false});
+}
+
+/// Seam for note sources. Today: microphone detection.
+/// Later: USB/BLE MIDI via flutter_midi_command, same interface.
+abstract class NoteInput {
+  /// Emits one event per distinct note heard (debounced note-ons).
+  Stream<DetectedNote> get notes;
+
+  Future<void> start();
+
+  Future<void> stop();
+
+  /// Score-informed hint: the pitches the game currently expects. Inputs
+  /// that can use it (harmonic verification) override this; others ignore it.
+  void setExpected(Set<int> pitches) {}
+
+  /// Pitches currently sounding (sustain), when the input can tell.
+  Set<int> get sounding => const {};
+}

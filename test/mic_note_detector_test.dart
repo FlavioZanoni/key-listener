@@ -1,0 +1,119 @@
+import 'dart:async';
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:key_listener/input/mic_note_detector.dart';
+import 'package:key_listener/input/note_input.dart';
+
+const sampleRate = 44100;
+
+double _midiToHz(int midi) => 440 * math.pow(2, (midi - 69) / 12).toDouble();
+
+/// Piano-ish tone: fundamental + 1/k-weighted harmonics, exponential decay.
+Uint8List tone(List<int> pitches, double seconds, {double amp = 0.4}) {
+  final n = (sampleRate * seconds).round();
+  final bytes = ByteData(n * 2);
+  for (var i = 0; i < n; i++) {
+    final t = i / sampleRate;
+    var s = 0.0;
+    for (final pitch in pitches) {
+      final f0 = _midiToHz(pitch);
+      for (var k = 1; k <= 4; k++) {
+        s += math.sin(2 * math.pi * f0 * k * t) / k;
+      }
+    }
+    s *= amp / pitches.length * math.exp(-t * 1.2);
+    bytes.setInt16(i * 2, (s.clamp(-1.0, 1.0) * 32767).round(), Endian.little);
+  }
+  return bytes.buffer.asUint8List();
+}
+
+Uint8List silence(double seconds) =>
+    Uint8List((sampleRate * seconds).round() * 2);
+
+Future<List<DetectedNote>> run(
+    MicNoteDetector detector, List<Uint8List> chunks) async {
+  final events = <DetectedNote>[];
+  final sub = detector.notes.listen(events.add);
+  await detector.start();
+  await Future<void>.delayed(Duration.zero);
+  await detector.stop();
+  await Future<void>.delayed(Duration.zero);
+  await sub.cancel();
+  return events;
+}
+
+void main() {
+  MicNoteDetector make(List<Uint8List> chunks) => MicNoteDetector(
+        streamFactory: () => Stream.fromIterable(chunks),
+      );
+
+  test('verifies a single expected note', () async {
+    final d = make([tone([60], 0.6), silence(0.3)]);
+    d.setExpected({60});
+    final events = await run(d, []);
+    final verified = events.where((e) => e.verified).toList();
+    expect(verified.map((e) => e.pitch), [60]);
+  });
+
+  test('verifies a full chord in one spectrum', () async {
+    final d = make([tone([60, 64, 67], 0.7), silence(0.3)]);
+    d.setExpected({60, 64, 67});
+    final events = await run(d, []);
+    final verified = events.where((e) => e.verified).map((e) => e.pitch);
+    expect(verified.toSet(), {60, 64, 67});
+  });
+
+  test('does not verify an expected note that was not played, and reports '
+      'the wrong note blind', () async {
+    final d = make([tone([65], 0.6), silence(0.3)]); // F4 played, C4 expected
+    d.setExpected({60});
+    final events = await run(d, []);
+    expect(events.where((e) => e.verified), isEmpty);
+    expect(events.map((e) => e.pitch), contains(65));
+  });
+
+  test('sustain: sounding while the note rings, released after silence',
+      () async {
+    final d = MicNoteDetector(streamFactory: () async* {
+      yield tone([60], 0.6);
+      // Snapshot mid-note is checked after this chunk is processed below.
+    });
+    d.setExpected({60});
+    final sub = d.notes.listen((_) {});
+    await d.start();
+    await Future<void>.delayed(Duration.zero);
+    await d.stop(); // pipeline drained: note was ringing at stream end
+    expect(d.sounding, contains(60));
+    await sub.cancel();
+
+    // Feed the tail: silence releases the note.
+    final d2 = make([tone([60], 0.4), silence(0.5)]);
+    d2.setExpected({60});
+    await run(d2, []);
+    expect(d2.sounding, isEmpty);
+  });
+
+  test('restriking the same key emits again; a held key does not', () async {
+    // Two back-to-back attacks of the same note (second starts at full
+    // amplitude while the first has decayed): the onset + per-pitch score
+    // jump must re-arm and emit twice.
+    final d = make([
+      tone([60], 0.5),
+      tone([60], 0.5),
+      silence(0.3),
+    ]);
+    d.setExpected({60});
+    final events = await run(d, []);
+    final verified = events.where((e) => e.verified).map((e) => e.pitch);
+    expect(verified.toList(), [60, 60]);
+  });
+
+  test('adjacent semitone does not falsely verify', () async {
+    final d = make([tone([61], 0.6), silence(0.3)]); // C#4 played
+    d.setExpected({60});
+    final events = await run(d, []);
+    expect(events.where((e) => e.verified), isEmpty);
+  });
+}

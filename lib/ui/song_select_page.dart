@@ -1,0 +1,474 @@
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../engine/practice_engine.dart';
+import '../midi/midi_loader.dart';
+import '../models/song.dart';
+import '../recents.dart';
+import '../settings.dart';
+import 'mic_test_page.dart';
+import 'practice_page.dart';
+import 'training_page.dart';
+
+class SongSelectPage extends StatefulWidget {
+  /// Test seam: widget tests run in a fake-async zone where the real file IO
+  /// behind [Recents.list] never completes, so they inject recents directly.
+  @visibleForTesting
+  final List<RecentSong>? initialRecents;
+
+  const SongSelectPage({super.key, this.initialRecents});
+
+  @override
+  State<SongSelectPage> createState() => _SongSelectPageState();
+}
+
+class _SongSelectPageState extends State<SongSelectPage> {
+  static const _openFileChannel = MethodChannel('key_listener/open_file');
+
+  Song? _song;
+  int _track = 0;
+  PracticeMode _mode = PracticeMode.wait;
+  String? _error;
+  List<RecentSong> _recents = [];
+  Settings _settings = Settings();
+  // Explicit controllers: two controller-less scrollables would both bind
+  // to the ambient PrimaryScrollController and break scrolling entirely.
+  final _recentsScroll = ScrollController();
+  final _tracksScroll = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    _recents = widget.initialRecents ?? [];
+    if (widget.initialRecents == null) {
+      Recents.list().then((r) {
+        if (mounted) setState(() => _recents = r);
+      });
+      Settings.load().then((s) {
+        if (mounted) setState(() => _settings = s);
+      });
+    }
+    // "Open with Key Listener" from a file manager: initial launch intent
+    // plus files tapped while the app is already running.
+    _openFileChannel.setMethodCallHandler((call) async {
+      if (call.method == 'openFile') _loadFromIntent(call.arguments);
+    });
+    _openFileChannel
+        .invokeMethod<dynamic>('getInitialFile')
+        .then(_loadFromIntent, onError: (_) {});
+  }
+
+  @override
+  void dispose() {
+    _openFileChannel.setMethodCallHandler(null);
+    _recentsScroll.dispose();
+    _tracksScroll.dispose();
+    super.dispose();
+  }
+
+  void _loadFromIntent(dynamic args) {
+    if (!mounted || args is! Map) return;
+    final bytes = args['bytes'];
+    final name = args['name'];
+    if (bytes is! Uint8List || name is! String) return;
+    // Pop back to this page if a practice session is open.
+    Navigator.of(context).popUntil((r) => r.isFirst);
+    _loadBytes(bytes, name);
+  }
+
+  Future<void> _pickFile() async {
+    final result = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['mid', 'midi'],
+      withData: true,
+    );
+    final file = result?.files.firstOrNull;
+    if (file == null || file.bytes == null) return;
+    _loadBytes(file.bytes!, file.name);
+  }
+
+  Future<void> _openRecent(RecentSong recent) async {
+    try {
+      _loadBytes(await File(recent.path).readAsBytes(), recent.name);
+    } catch (e) {
+      setState(() => _error = 'Could not open recent song: $e');
+    }
+  }
+
+  void _loadBytes(Uint8List bytes, String name) {
+    final title = name.replaceAll(RegExp(r'\.midi?$', caseSensitive: false), '');
+    try {
+      final song = MidiLoader.load(bytes, title: title);
+      setState(() {
+        _song = song;
+        _track = _defaultTrack(song);
+        _error = null;
+      });
+      Recents.add(title, bytes).then((r) {
+        if (mounted) setState(() => _recents = r);
+      });
+    } catch (e) {
+      setState(() => _error = 'Could not read MIDI file: $e');
+    }
+  }
+
+  void _loadDemo() {
+    setState(() {
+      _song = _demoSong();
+      _track = 0;
+      _error = null;
+    });
+  }
+
+  /// Default to the track with the most notes — usually the melody.
+  int _defaultTrack(Song song) {
+    var best = 0;
+    for (final t in song.tracks) {
+      if (t.noteCount > song.tracks[best].noteCount) best = t.index;
+    }
+    return best;
+  }
+
+  void _start() {
+    final song = _song;
+    if (song == null) return;
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => PracticePage(
+            song: song, track: _track, mode: _mode, settings: _settings),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 16),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: _leftPane(context)),
+              const SizedBox(width: 24),
+              Expanded(
+                child: _song == null
+                    ? const Center(
+                        child: Text(
+                          'No song loaded',
+                          style: TextStyle(color: Colors.white38),
+                        ),
+                      )
+                    : _songConfigPane(context, _song!),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openSettings() async {
+    await showDialog<void>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          void update(void Function() change) {
+            setDialogState(change);
+            setState(() {});
+            _settings.save();
+          }
+
+          return AlertDialog(
+            title: const Text('Settings'),
+            content: SingleChildScrollView(
+                child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Keyboard size',
+                    style: TextStyle(color: Colors.white60)),
+                const SizedBox(height: 8),
+                SegmentedButton<KeyboardSize>(
+                  segments: const [
+                    ButtonSegment(
+                        value: KeyboardSize.auto, label: Text('Auto')),
+                    ButtonSegment(
+                        value: KeyboardSize.k61, label: Text('61 keys')),
+                    ButtonSegment(
+                        value: KeyboardSize.k88, label: Text('88 keys')),
+                  ],
+                  selected: {_settings.keyboard},
+                  onSelectionChanged: (s) =>
+                      update(() => _settings.keyboard = s.first),
+                ),
+                const SizedBox(height: 16),
+                const Text('Middle C is called',
+                    style: TextStyle(color: Colors.white60)),
+                const SizedBox(height: 8),
+                SegmentedButton<bool>(
+                  segments: const [
+                    ButtonSegment(value: false, label: Text('C4 (standard)')),
+                    ButtonSegment(value: true, label: Text('C3 (Yamaha)')),
+                  ],
+                  selected: {_settings.yamahaNaming},
+                  onSelectionChanged: (s) =>
+                      update(() => _settings.yamahaNaming = s.first),
+                ),
+                const SizedBox(height: 16),
+                const Text('Mic sensitivity',
+                    style: TextStyle(color: Colors.white60)),
+                const SizedBox(height: 8),
+                SegmentedButton<MicSensitivity>(
+                  segments: const [
+                    ButtonSegment(
+                        value: MicSensitivity.high, label: Text('High')),
+                    ButtonSegment(
+                        value: MicSensitivity.normal, label: Text('Normal')),
+                    ButtonSegment(
+                        value: MicSensitivity.low, label: Text('Low')),
+                  ],
+                  selected: {_settings.micSensitivity},
+                  onSelectionChanged: (s) =>
+                      update(() => _settings.micSensitivity = s.first),
+                ),
+                const SizedBox(height: 8),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Note names on falling blocks'),
+                  value: _settings.showNoteNames,
+                  onChanged: (v) => update(() => _settings.showNoteNames = v),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Strict octave matching'),
+                  subtitle: const Text(
+                      'Off: the right key counts in any octave. Phone mics '
+                      'often hear notes an octave off.',
+                      style: TextStyle(fontSize: 12, color: Colors.white54)),
+                  value: _settings.octaveStrict,
+                  onChanged: (v) => update(() => _settings.octaveStrict = v),
+                ),
+              ],
+            )),
+            actions: [
+              TextButton.icon(
+                onPressed: () {
+                  Navigator.of(context).pop();
+                  Navigator.of(this.context).push(MaterialPageRoute(
+                    builder: (_) => MicTestPage(settings: _settings),
+                  ));
+                },
+                icon: const Icon(Icons.mic),
+                label: const Text('Mic test'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('Done'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  /// Branding, load actions, and the recents list.
+  Widget _leftPane(BuildContext context) {
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Key Listener',
+                style: Theme.of(context)
+                    .textTheme
+                    .displaySmall
+                    ?.copyWith(fontWeight: FontWeight.w700),
+              ),
+            ),
+            IconButton(
+              tooltip: 'Settings',
+              onPressed: _openSettings,
+              icon: const Icon(Icons.settings_outlined, color: Colors.white54),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Load a MIDI file, play along on your keyboard.',
+          style: Theme.of(context)
+              .textTheme
+              .bodyMedium
+              ?.copyWith(color: Colors.white60),
+        ),
+        const SizedBox(height: 16),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            FilledButton.icon(
+              onPressed: _pickFile,
+              icon: const Icon(Icons.library_music),
+              label: const Text('Open .mid file'),
+            ),
+            FilledButton.tonalIcon(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => TrainingPage(settings: _settings),
+                ),
+              ),
+              icon: const Icon(Icons.school),
+              label: const Text('Training'),
+            ),
+            TextButton.icon(
+              onPressed: _loadDemo,
+              icon: const Icon(Icons.music_note),
+              label: const Text('Demo'),
+            ),
+          ],
+        ),
+        if (_error != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              _error!,
+              style: const TextStyle(color: Colors.redAccent),
+            ),
+          ),
+        if (_recents.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          const Text('Recent', style: TextStyle(color: Colors.white60)),
+          const SizedBox(height: 4),
+          Flexible(
+            child: ListView(
+              controller: _recentsScroll,
+              primary: false,
+              shrinkWrap: true,
+              children: [
+                for (final r in _recents)
+                  ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.history, size: 18),
+                    title: Text(r.name,
+                        maxLines: 1, overflow: TextOverflow.ellipsis),
+                    onTap: () => _openRecent(r),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  /// Song info at the top, track chips in their own scrollable area, and
+  /// mode + Start pinned at the bottom so they're always reachable.
+  Widget _songConfigPane(BuildContext context, Song song) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 8),
+        Text(
+          song.title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: Theme.of(context).textTheme.titleLarge,
+        ),
+        Text(
+          '${song.notes.length} notes · '
+          '${(song.durationMs / 60000).floor()}:${((song.durationMs % 60000) ~/ 1000).toString().padLeft(2, '0')}',
+          style: const TextStyle(color: Colors.white60),
+        ),
+        const SizedBox(height: 12),
+        const Text('Track to practice'),
+        const SizedBox(height: 8),
+        Expanded(
+          child: Scrollbar(
+            controller: _tracksScroll,
+            thumbVisibility: true,
+            child: SingleChildScrollView(
+              controller: _tracksScroll,
+              primary: false,
+              padding: const EdgeInsets.only(right: 12),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final t in song.tracks)
+                    ChoiceChip(
+                      label: Text('${t.name} (${t.noteCount})'),
+                      selected: _track == t.index,
+                      onSelected: (_) => setState(() => _track = t.index),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        SegmentedButton<PracticeMode>(
+          segments: const [
+            ButtonSegment(
+              value: PracticeMode.wait,
+              icon: Icon(Icons.pause_circle_outline),
+              label: Text('Wait for me'),
+            ),
+            ButtonSegment(
+              value: PracticeMode.continuous,
+              icon: Icon(Icons.speed),
+              label: Text('Full speed'),
+            ),
+          ],
+          selected: {_mode},
+          onSelectionChanged: (s) => setState(() => _mode = s.first),
+        ),
+        const SizedBox(height: 12),
+        FilledButton.icon(
+          onPressed: _start,
+          icon: const Icon(Icons.play_arrow),
+          label: const Text('Start'),
+          style: FilledButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 16),
+          ),
+        ),
+        const SizedBox(height: 8),
+      ],
+    );
+  }
+}
+
+/// Ode to Joy melody, 120 BPM quarter notes — lets the app be tried
+/// end-to-end before any .mid file is at hand.
+Song _demoSong() {
+  const q = 500; // quarter note ms at 120 BPM
+  const pitches = [
+    64, 64, 65, 67, 67, 65, 64, 62, 60, 60, 62, 64, 64, 62, 62, //
+    64, 64, 65, 67, 67, 65, 64, 62, 60, 60, 62, 64, 62, 60, 60,
+  ];
+  final notes = <NoteEvent>[];
+  var t = 0;
+  for (var i = 0; i < pitches.length; i++) {
+    // phrase-end notes (14/15, 28/29) are longer, like the real melody
+    final isLong = i % 15 == 13 || i % 15 == 14;
+    final dur = isLong ? (i % 15 == 13 ? q + q ~/ 2 : q ~/ 2) : q;
+    notes.add(
+      NoteEvent(pitch: pitches[i], startMs: t, durationMs: dur - 40, track: 0),
+    );
+    t += dur;
+  }
+  return Song(
+    title: 'Ode to Joy (demo)',
+    tracks: [SongTrack(index: 0, name: 'Melody', noteCount: notes.length)],
+    notes: notes,
+    beats: [for (var b = 0; b * q <= t; b++) Beat(b * q, accent: b % 4 == 0)],
+  );
+}
