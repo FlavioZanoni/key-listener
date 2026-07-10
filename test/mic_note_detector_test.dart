@@ -116,4 +116,58 @@ void main() {
     final events = await run(d, []);
     expect(events.where((e) => e.verified), isEmpty);
   });
+
+  test('a lone octave-down note does not falsely verify the octave above',
+      () async {
+    // C3 (f0 ~= 130.81Hz) played: every partial of expected C4 coincides
+    // with an even harmonic of C3, but C3's own fundamental now out-peaks
+    // C4's, so C4 must not verify.
+    final d = make([tone([48], 0.6), silence(0.3)]);
+    d.setExpected({60});
+    final events = await run(d, []);
+    expect(events.where((e) => e.verified && e.pitch == 60), isEmpty);
+  });
+
+  test('the octave-down note itself still verifies (regression guard)',
+      () async {
+    final d = make([tone([48], 0.6), silence(0.3)]); // C3 played
+    d.setExpected({48});
+    final events = await run(d, []);
+    final verified = events.where((e) => e.verified).map((e) => e.pitch);
+    expect(verified, contains(48));
+  });
+
+  test('a note played at its own pitch still verifies (regression guard)',
+      () async {
+    final d = make([tone([60], 0.6), silence(0.3)]); // C4 played
+    d.setExpected({60});
+    final events = await run(d, []);
+    final verified = events.where((e) => e.verified).map((e) => e.pitch);
+    expect(verified, contains(60));
+  });
+
+  test('verified note-on timestamps are backdated for detection latency',
+      () async {
+    final d = make([tone([60], 0.6), silence(0.3)]);
+    d.setExpected({60});
+
+    final events = <DetectedNote>[];
+    final receivedAt = <DateTime>[];
+    final sub = d.notes.listen((e) {
+      events.add(e);
+      receivedAt.add(DateTime.now());
+    });
+    await d.start();
+    await Future<void>.delayed(Duration.zero);
+    await d.stop();
+    await Future<void>.delayed(Duration.zero);
+    await sub.cancel();
+
+    final verifiedIndex = events.indexWhere((e) => e.verified);
+    expect(verifiedIndex, greaterThanOrEqualTo(0));
+    // Loose bound: only checking the timestamp was backdated, not the
+    // precise latency value, to avoid flakiness.
+    final lag = receivedAt[verifiedIndex].difference(events[verifiedIndex].at);
+    expect(lag, greaterThan(const Duration(milliseconds: 50)));
+  });
 }

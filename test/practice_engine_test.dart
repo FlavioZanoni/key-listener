@@ -18,8 +18,11 @@ class FakeInput extends NoteInput {
   @override
   Future<void> stop() async {}
 
-  Future<void> play(int pitch) async {
-    _controller.add(DetectedNote(pitch, DateTime(2026)));
+  /// [onsetAgoMs] backdates the note's estimated onset, simulating mic
+  /// detection latency (DetectedNote.at is onset time, not emission time).
+  Future<void> play(int pitch, {int onsetAgoMs = 0}) async {
+    _controller.add(DetectedNote(
+        pitch, DateTime.now().subtract(Duration(milliseconds: onsetAgoMs))));
     await Future<void>.delayed(Duration.zero);
   }
 }
@@ -188,5 +191,163 @@ void main() {
     expect(engine.noteStates[1], NoteState.missed);
     expect(engine.streak, 0);
     expect(engine.finished, true);
+  });
+
+  test('A-B looping does not inflate hits past the note count', () async {
+    final input = FakeInput();
+    final engine = PracticeEngine(
+      song: twoNoteSong(),
+      track: 0,
+      mode: PracticeMode.continuous,
+      input: input,
+    );
+    await engine.start();
+
+    engine.tick(2500 + 500); // -> 500
+    engine.toggleLoopPoint(); // A at 500
+    engine.tick(500); // -> 1000, on note 0
+    await input.play(60);
+    expect(engine.hits, 1);
+    engine.tick(500); // -> 1500
+    engine.toggleLoopPoint(); // B at 1500
+
+    for (var lap = 0; lap < 3; lap++) {
+      engine.tick(600); // crosses B, jumps to A: note 0 hit un-counted
+      engine.tick(500); // -> 1000
+      await input.play(60);
+    }
+    expect(engine.hits, 1); // replayed, not accumulated
+  });
+
+  test('late-arriving detection with backdated onset still hits', () async {
+    final input = FakeInput();
+    final engine = PracticeEngine(
+      song: twoNoteSong(),
+      track: 0,
+      mode: PracticeMode.continuous,
+      input: input,
+    );
+    await engine.start();
+
+    // Clock is 400ms past the note: outside the ±250ms window as judged
+    // at arrival, but the onset 350ms ago lands it back inside.
+    engine.tick(2500 + 1400); // positionMs = 1400, note 0 at 1000
+    await input.play(60, onsetAgoMs: 350);
+    expect(engine.noteStates[0], NoteState.hit);
+
+    // Grace period: the note was NOT already marked missed at 1400ms.
+    // (Implicitly proven by the hit above; guard the constant relation.)
+    expect(PracticeEngine.missGraceMs,
+        greaterThanOrEqualTo(300)); // covers real mic latency
+  });
+
+  test('hits are graded by timing accuracy in continuous mode', () async {
+    final input = FakeInput();
+    final engine = PracticeEngine(
+      song: twoNoteSong(),
+      track: 0,
+      mode: PracticeMode.continuous,
+      input: input,
+    );
+    await engine.start();
+
+    engine.tick(2500 + 1010); // 10ms late: perfect
+    await input.play(60);
+    expect(engine.lastGrade, HitGrade.perfect);
+
+    engine.tick(990 + 200); // note 1 at 2000, played 200ms late: ok
+    await input.play(62);
+    expect(engine.lastGrade, HitGrade.ok);
+    expect(engine.gradeCounts[HitGrade.perfect], 1);
+    expect(engine.gradeCounts[HitGrade.ok], 1);
+  });
+
+  test('wait-mode chords must be struck together, not arpeggiated', () async {
+    final chordSong = Song(
+      title: 'chord',
+      tracks: const [SongTrack(index: 0, name: 't', noteCount: 2)],
+      notes: const [
+        NoteEvent(pitch: 60, startMs: 1000, durationMs: 400, track: 0),
+        NoteEvent(pitch: 64, startMs: 1000, durationMs: 400, track: 0),
+      ],
+    );
+    final input = FakeInput();
+    final engine = PracticeEngine(
+      song: chordSong,
+      track: 0,
+      mode: PracticeMode.wait,
+      input: input,
+    );
+    await engine.start();
+    engine.tick(10000); // frozen at the chord
+    expect(engine.expectedPitches, {60, 64});
+
+    // First member now, second "played" well beyond the spread window
+    // (simulated by backdating the first onset far into the past).
+    await input.play(60, onsetAgoMs: 1000);
+    expect(engine.hits, 1);
+    await input.play(64); // 1000ms after the first: chord resets
+    expect(engine.hits, 1); // 64 counted, 60 reverted
+    expect(engine.noteStates.where((s) => s == NoteState.hit).length, 1);
+
+    await input.play(60); // together with 64 this time (within spread)
+    engine.tick(10000);
+    expect(engine.hits, 2);
+    expect(engine.finished, true);
+  });
+
+  test('blind detections right after a hit do not count as wrong notes',
+      () async {
+    final input = FakeInput();
+    final engine = PracticeEngine(
+      song: twoNoteSong(),
+      track: 0,
+      mode: PracticeMode.continuous,
+      input: input,
+    );
+    await engine.start();
+
+    engine.tick(2500 + 1000);
+    await input.play(60); // hit
+    expect(engine.streak, 1);
+    await input.play(67); // attack-transient misfire right after the hit
+    expect(engine.streak, 1); // suppressed: streak survives
+    expect(engine.wrongPitches, isEmpty);
+  });
+
+  test('app-sounded accompaniment pitches are not judged wrong', () async {
+    final input = FakeInput();
+    final engine = PracticeEngine(
+      song: twoNoteSong(),
+      track: 0,
+      mode: PracticeMode.wait,
+      input: input,
+    );
+    await engine.start();
+    engine.tick(10000); // frozen at note 0
+
+    engine.noteAutoPlayed(55); // the app just sounded G3 (accompaniment)
+    await input.play(55); // the mic hears our own speaker
+    expect(engine.struggles, isEmpty); // not attributed as a fumble
+    expect(engine.wrongPitches, isEmpty);
+  });
+
+  test('listen mode free-runs without judging', () async {
+    final input = FakeInput();
+    final engine = PracticeEngine(
+      song: twoNoteSong(),
+      track: 0,
+      mode: PracticeMode.wait,
+      input: input,
+    );
+    engine.listen = true;
+    await engine.start();
+
+    engine.tick(10000); // wait mode would freeze at 1000; listen free-runs
+    expect(engine.positionMs, 7500);
+    expect(engine.misses, 0);
+    engine.tick(10000);
+    expect(engine.finished, true);
+    expect(engine.hits, 0); // nothing judged
   });
 }

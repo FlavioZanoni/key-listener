@@ -5,14 +5,16 @@ import 'package:path_provider/path_provider.dart';
 
 enum KeyboardSize { auto, k61, k88 }
 
-enum MicSensitivity {
-  high(0.7), // detects more easily: quiet playing, distant mic
-  normal(1.0),
-  low(1.4); // stricter: noisy room, false triggers
+/// Legacy three-way sensitivity presets, mapped to a [Settings.micFactor]
+/// value when reading an old settings file.
+const Map<String, double> _legacyMicSensitivityFactors = {
+  'high': 0.7, // detects more easily: quiet playing, distant mic
+  'normal': 1.0,
+  'low': 1.4, // stricter: noisy room, false triggers
+};
 
-  final double factor; // multiplies the detector's thresholds
-  const MicSensitivity(this.factor);
-}
+const double _micFactorMin = 0.4;
+const double _micFactorMax = 2.5;
 
 /// App settings, persisted as a small JSON file in the documents dir.
 class Settings {
@@ -20,15 +22,18 @@ class Settings {
   bool octaveStrict; // require the exact octave for a hit, not just the key
   bool yamahaNaming; // middle C displayed as C3 (Yamaha) instead of C4
   bool showNoteNames; // note letters on the falling blocks
-  MicSensitivity micSensitivity;
+
+  /// Multiplies the mic detector's thresholds: lower detects more easily
+  /// (quiet playing, distant mic), higher is stricter (noisy room).
+  double micFactor;
 
   Settings({
     this.keyboard = KeyboardSize.auto,
     this.octaveStrict = false,
     this.yamahaNaming = false,
     this.showNoteNames = true,
-    this.micSensitivity = MicSensitivity.normal,
-  });
+    double micFactor = 1.0,
+  }) : micFactor = micFactor.clamp(_micFactorMin, _micFactorMax);
 
   /// Octave-number shift for display: Yamaha labels everything one lower.
   int get octaveShift => yamahaNaming ? -1 : 0;
@@ -51,15 +56,22 @@ class Settings {
   static Future<Settings> load() async {
     try {
       final raw = jsonDecode(await (await _file()).readAsString()) as Map;
+      double micFactor = 1.0;
+      final rawFactor = raw['micFactor'];
+      if (rawFactor is num) {
+        micFactor = rawFactor.toDouble();
+      } else {
+        // Backward compat: migrate the old enum-based setting.
+        final legacy = _legacyMicSensitivityFactors[raw['micSensitivity']];
+        if (legacy != null) micFactor = legacy;
+      }
       return Settings(
         keyboard: KeyboardSize.values.asNameMap()[raw['keyboard']] ??
             KeyboardSize.auto,
         octaveStrict: raw['octaveStrict'] == true,
         yamahaNaming: raw['yamahaNaming'] == true,
         showNoteNames: raw['showNoteNames'] != false,
-        micSensitivity:
-            MicSensitivity.values.asNameMap()[raw['micSensitivity']] ??
-                MicSensitivity.normal,
+        micFactor: micFactor,
       );
     } catch (_) {
       return Settings(); // first run / corrupt file: defaults
@@ -72,7 +84,7 @@ class Settings {
       'octaveStrict': octaveStrict,
       'yamahaNaming': yamahaNaming,
       'showNoteNames': showNoteNames,
-      'micSensitivity': micSensitivity.name,
+      'micFactor': micFactor,
     }));
   }
 }

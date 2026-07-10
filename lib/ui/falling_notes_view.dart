@@ -46,6 +46,10 @@ class FallingNotesView extends StatelessWidget {
   /// Draw the note letter (C, D#, ...) on each falling block.
   final bool showNoteNames;
 
+  /// Notes of the non-practiced tracks (the "other hand"), sorted by
+  /// startMs. Drawn dimmed behind the practiced notes, never judged.
+  final List<NoteEvent> otherNotes;
+
   const FallingNotesView({
     super.key,
     required this.notes,
@@ -54,6 +58,7 @@ class FallingNotesView extends StatelessWidget {
     required this.layout,
     this.lookAheadMs = 3000,
     this.showNoteNames = false,
+    this.otherNotes = const [],
   });
 
   @override
@@ -70,6 +75,7 @@ class FallingNotesView extends StatelessWidget {
             layout: layout,
             lookAheadMs: lookAheadMs,
             showNoteNames: showNoteNames,
+            otherNotes: otherNotes,
           ),
         );
       },
@@ -84,6 +90,7 @@ class _FallingNotesPainter extends CustomPainter {
   final KeyboardLayout layout;
   final double lookAheadMs;
   final bool showNoteNames;
+  final List<NoteEvent> otherNotes;
 
   static const _noteLetters = [
     'C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B', //
@@ -101,6 +108,7 @@ class _FallingNotesPainter extends CustomPainter {
     required this.layout,
     required this.lookAheadMs,
     required this.showNoteNames,
+    required this.otherNotes,
   });
 
   /// First index whose `startMs` is `>= target`, via binary search over the
@@ -133,6 +141,7 @@ class _FallingNotesPainter extends CustomPainter {
     _drawLaneGuides(canvas, size);
 
     final windowTopMs = positionMs + lookAheadMs;
+    _drawOtherNotes(canvas, size, windowTopMs, timeToY);
     // Notes are sorted by startMs; start scanning a bit before "now" so
     // long-held notes that began earlier but are still sounding (or only
     // just missed) are still found, without walking the whole list.
@@ -180,6 +189,31 @@ class _FallingNotesPainter extends CustomPainter {
       final band = layout.keyBand(p);
       final x = band.left;
       canvas.drawLine(Offset(x, 0), Offset(x, size.height), guidePaint);
+    }
+  }
+
+  /// The non-practiced tracks, as flat dim blocks behind everything else:
+  /// context for what the other hand is doing, visually unmistakable from
+  /// the notes the player must hit.
+  void _drawOtherNotes(
+    Canvas canvas,
+    Size size,
+    double windowTopMs,
+    double Function(num) timeToY,
+  ) {
+    if (otherNotes.isEmpty) return;
+    final fill = Paint()..color = Colors.white.withValues(alpha: 0.10);
+    for (final note in otherNotes) {
+      if (note.startMs > windowTopMs) break; // sorted ascending: done.
+      if (note.endMs < positionMs) continue;
+      final band = layout.keyBand(note.pitch);
+      final rect = Rect.fromLTRB(band.left, timeToY(note.endMs),
+          band.left + band.width, timeToY(note.startMs));
+      if (rect.bottom < 0 || rect.top > size.height) continue;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(rect.deflate(1.5), const Radius.circular(5)),
+        fill,
+      );
     }
   }
 
@@ -273,6 +307,7 @@ class _FallingNotesPainter extends CustomPainter {
         oldDelegate.showNoteNames != showNoteNames ||
         oldDelegate.layout != layout ||
         !listEquals(oldDelegate.notes, notes) ||
-        !listEquals(oldDelegate.noteStates, noteStates);
+        !listEquals(oldDelegate.noteStates, noteStates) ||
+        !listEquals(oldDelegate.otherNotes, otherNotes);
   }
 }

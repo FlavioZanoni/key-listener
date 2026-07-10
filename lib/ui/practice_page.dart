@@ -2,6 +2,7 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
+import '../audio/tone_player.dart';
 import '../engine/practice_engine.dart';
 import '../input/mic_note_detector.dart';
 import '../models/song.dart';
@@ -25,11 +26,16 @@ class PracticePage extends StatefulWidget {
   final PracticeMode mode;
   final Settings settings;
 
+  /// Per-session override of the octave-strict setting (used by lessons that
+  /// specifically teach octaves); null falls back to [Settings.octaveStrict].
+  final bool? octaveStrict;
+
   PracticePage(
       {super.key,
       required this.song,
       required this.track,
       required this.mode,
+      this.octaveStrict,
       Settings? settings})
       : settings = settings ?? Settings();
 
@@ -45,6 +51,16 @@ class _PracticePageState extends State<PracticePage>
   AudioPool? _click;
   AudioPool? _clickAccent;
 
+  final TonePlayer _tones = TonePlayer();
+
+  /// Non-practiced tracks (the "other hand"), sorted by startMs: shown
+  /// dimmed and optionally sounded as accompaniment.
+  late final List<NoteEvent> _otherNotes;
+  bool _accompany = true;
+  int _otherCursor = 0; // next _otherNotes entry to sound
+  int _ownCursor = 0; // next practiced note to sound (listen mode)
+  double _lastAutoPos = double.negativeInfinity;
+
   @override
   void initState() {
     super.initState();
@@ -52,10 +68,13 @@ class _PracticePageState extends State<PracticePage>
       song: widget.song,
       track: widget.track,
       mode: widget.mode,
-      input: MicNoteDetector(
-          sensitivity: widget.settings.micSensitivity.factor),
-      octaveStrict: widget.settings.octaveStrict,
+      input: MicNoteDetector(sensitivity: widget.settings.micFactor),
+      octaveStrict: widget.octaveStrict ?? widget.settings.octaveStrict,
     );
+    _otherNotes = [
+      for (final n in widget.song.notes)
+        if (n.track != widget.track) n
+    ];
     _engine.onBeat = (accent) => (accent ? _clickAccent : _click)?.start();
     _initMetronomeSounds();
     _ticker = createTicker(_onTick)..start();
@@ -81,6 +100,56 @@ class _PracticePageState extends State<PracticePage>
     final delta = (elapsed - _lastElapsed).inMicroseconds / 1000.0;
     _lastElapsed = elapsed;
     _engine.tick(delta);
+    _autoPlay();
+  }
+
+  /// Sounds app-played notes as they cross the hit line: the other hand's
+  /// accompaniment, and (in listen mode) the practiced track itself.
+  void _autoPlay() {
+    final pos = _engine.positionMs;
+    if (pos < _lastAutoPos) {
+      // Rewound (A–B loop / replay): rewind the cursors too.
+      _otherCursor = _rewound(_otherNotes, pos);
+      _ownCursor = _rewound(_engine.notes, pos);
+    }
+    _lastAutoPos = pos;
+    final active = _engine.running && !_engine.finished;
+
+    final expectedClasses = {for (final p in _engine.expectedPitches) p % 12};
+    while (_otherCursor < _otherNotes.length &&
+        _otherNotes[_otherCursor].startMs <= pos) {
+      final n = _otherNotes[_otherCursor++];
+      // ponytail: accompaniment sharing a pitch class with an expected note
+      // is skipped — our own speaker audio would satisfy the detector's
+      // harmonic check. Echo cancellation would be the real fix.
+      if (active && _accompany && !expectedClasses.contains(n.pitch % 12)) {
+        _tones.play(n.pitch, volume: 0.5);
+        _engine.noteAutoPlayed(n.pitch);
+      }
+    }
+
+    while (_ownCursor < _engine.notes.length &&
+        _engine.notes[_ownCursor].startMs <= pos) {
+      final n = _engine.notes[_ownCursor++];
+      if (active && _engine.listen) {
+        _tones.play(n.pitch, volume: 0.9);
+        _engine.noteAutoPlayed(n.pitch);
+      }
+    }
+  }
+
+  /// First index of [list] with `startMs >= pos` (lists sorted by startMs).
+  static int _rewound(List<NoteEvent> list, double pos) {
+    var lo = 0, hi = list.length;
+    while (lo < hi) {
+      final mid = (lo + hi) >> 1;
+      if (list[mid].startMs < pos) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    return lo;
   }
 
   @override
@@ -89,6 +158,7 @@ class _PracticePageState extends State<PracticePage>
     _engine.dispose();
     _click?.dispose();
     _clickAccent?.dispose();
+    _tones.dispose();
     super.dispose();
   }
 
@@ -139,6 +209,7 @@ class _PracticePageState extends State<PracticePage>
                         positionMs: _engine.positionMs,
                         layout: layout,
                         showNoteNames: widget.settings.showNoteNames,
+                        otherNotes: _otherNotes,
                       ),
                     ),
                     SizedBox(
@@ -159,12 +230,31 @@ class _PracticePageState extends State<PracticePage>
                 ),
                 _hud(context),
                 _heardIndicator(),
+                if (_engine.positionMs < 0 && _engine.running) _countIn(),
                 if (_engine.finished) _results(context),
               ],
             );
           },
         );
       }),
+    );
+  }
+
+  /// Count-in: big seconds countdown while the lead-in elapses, so the
+  /// start doesn't catch the player mid-shuffle.
+  Widget _countIn() {
+    final secs = (-_engine.positionMs / 1000).ceil();
+    return IgnorePointer(
+      child: Center(
+        child: Text(
+          '$secs',
+          style: const TextStyle(
+            fontSize: 120,
+            fontWeight: FontWeight.w800,
+            color: Colors.white24,
+          ),
+        ),
+      ),
     );
   }
 
@@ -242,6 +332,22 @@ class _PracticePageState extends State<PracticePage>
                         : Colors.white30),
               ),
             IconButton(
+              tooltip: 'Listen (the app plays the song)',
+              onPressed: () => setState(() {
+                _engine.listen = !_engine.listen;
+              }),
+              icon: Icon(Icons.headphones,
+                  color:
+                      _engine.listen ? Colors.cyanAccent : Colors.white30),
+            ),
+            if (_otherNotes.isNotEmpty)
+              IconButton(
+                tooltip: 'Play the other hand',
+                onPressed: () => setState(() => _accompany = !_accompany),
+                icon: Icon(Icons.piano,
+                    color: _accompany ? Colors.cyanAccent : Colors.white30),
+              ),
+            IconButton(
               tooltip: _engine.loopEndMs != null
                   ? 'Clear loop'
                   : _engine.loopStartMs != null
@@ -275,6 +381,10 @@ class _PracticePageState extends State<PracticePage>
             ),
             const Spacer(),
             if (widget.mode == PracticeMode.continuous) ...[
+              if (_gradeFlash() case final flash?) ...[
+                flash,
+                const SizedBox(width: 8),
+              ],
               _chip('${_engine.score}', Icons.stars),
               const SizedBox(width: 8),
               if (_engine.streak > 1)
@@ -284,6 +394,24 @@ class _PracticePageState extends State<PracticePage>
         ),
       ),
     );
+  }
+
+  /// Brief "Perfect / Good / Off time" flash after each judged hit.
+  Widget? _gradeFlash() {
+    final grade = _engine.lastGrade;
+    final at = _engine.lastGradeAt;
+    if (grade == null ||
+        at == null ||
+        DateTime.now().difference(at).inMilliseconds > 800) {
+      return null;
+    }
+    final (label, color) = switch (grade) {
+      HitGrade.perfect => ('Perfect', Colors.cyanAccent),
+      HitGrade.good => ('Good', Colors.greenAccent),
+      HitGrade.ok => ('Off time', Colors.amberAccent),
+    };
+    return Text(label,
+        style: TextStyle(fontWeight: FontWeight.w700, color: color));
   }
 
   Widget _chip(String text, IconData icon) {
@@ -301,9 +429,37 @@ class _PracticePageState extends State<PracticePage>
     );
   }
 
+  /// Mode-appropriate summary line: continuous is scored against the clock,
+  /// wait mode can't miss (the clock waits) so accuracy would always read
+  /// 100% — report stumbles instead. Listen mode reports nothing.
+  String _summaryLine() {
+    final total = _engine.notes.length;
+    if (_engine.listen) return 'That was the whole piece — now you play it!';
+    if (widget.mode == PracticeMode.continuous) {
+      final accuracy = total == 0 ? 0 : (_engine.hits * 100 ~/ total);
+      return '$accuracy% · ${_engine.hits}/$total notes'
+          ' · ${_engine.score} pts · best streak ${_engine.bestStreak}';
+    }
+    final stumbles =
+        _engine.struggles.values.fold(0, (sum, count) => sum + count);
+    return stumbles == 0
+        ? 'All $total notes · flawless!'
+        : 'All $total notes · $stumbles stumble${stumbles == 1 ? '' : 's'}';
+  }
+
+  String? _gradeLine() {
+    if (widget.mode != PracticeMode.continuous ||
+        _engine.listen ||
+        _engine.gradeCounts.isEmpty) {
+      return null;
+    }
+    int n(HitGrade g) => _engine.gradeCounts[g] ?? 0;
+    return '${n(HitGrade.perfect)} perfect · ${n(HitGrade.good)} good'
+        ' · ${n(HitGrade.ok)} off time';
+  }
+
   Widget _results(BuildContext context) {
     final total = _engine.notes.length;
-    final accuracy = total == 0 ? 0 : (_engine.hits * 100 ~/ total);
     return Container(
       color: Colors.black54,
       alignment: Alignment.center,
@@ -317,9 +473,14 @@ class _PracticePageState extends State<PracticePage>
               Text('Song complete!',
                   style: Theme.of(context).textTheme.headlineSmall),
               const SizedBox(height: 12),
-              Text('$accuracy% · ${_engine.hits}/$total notes'
-                  '${widget.mode == PracticeMode.continuous ? ' · ${_engine.score} pts · best streak ${_engine.bestStreak}' : ''}'),
-              if (_engine.struggles.isNotEmpty) ...[
+              Text(_summaryLine()),
+              if (_gradeLine() case final line?) ...[
+                const SizedBox(height: 6),
+                Text(line,
+                    style:
+                        const TextStyle(color: Colors.white60, fontSize: 13)),
+              ],
+              if (!_engine.listen && _engine.struggles.isNotEmpty) ...[
                 const SizedBox(height: 16),
                 Text(
                   widget.mode == PracticeMode.continuous
@@ -364,6 +525,7 @@ class _PracticePageState extends State<PracticePage>
                           song: widget.song,
                           track: widget.track,
                           mode: widget.mode,
+                          octaveStrict: widget.octaveStrict,
                           settings: widget.settings),
                     ),
                   ),

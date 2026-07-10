@@ -219,21 +219,39 @@ class _SongSelectPageState extends State<SongSelectPage> {
                       update(() => _settings.yamahaNaming = s.first),
                 ),
                 const SizedBox(height: 16),
-                const Text('Mic sensitivity',
-                    style: TextStyle(color: Colors.white60)),
-                const SizedBox(height: 8),
-                SegmentedButton<MicSensitivity>(
-                  segments: const [
-                    ButtonSegment(
-                        value: MicSensitivity.high, label: Text('High')),
-                    ButtonSegment(
-                        value: MicSensitivity.normal, label: Text('Normal')),
-                    ButtonSegment(
-                        value: MicSensitivity.low, label: Text('Low')),
+                Text('Mic sensitivity (${_settings.micFactor.toStringAsFixed(1)})',
+                    style: const TextStyle(color: Colors.white60)),
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    const Text('quiet playing',
+                        style:
+                            TextStyle(fontSize: 11, color: Colors.white38)),
+                    Expanded(
+                      child: Slider(
+                        value: _settings.micFactor,
+                        min: 0.4,
+                        max: 2.5,
+                        divisions: 21,
+                        label: _settings.micFactor.toStringAsFixed(1),
+                        onChanged: (v) =>
+                            update(() => _settings.micFactor = v),
+                      ),
+                    ),
+                    const Text('stricter (noisy room)',
+                        style:
+                            TextStyle(fontSize: 11, color: Colors.white38)),
                   ],
-                  selected: {_settings.micSensitivity},
-                  onSelectionChanged: (s) =>
-                      update(() => _settings.micSensitivity = s.first),
+                ),
+                TextButton.icon(
+                  onPressed: () {
+                    Navigator.of(context).pop();
+                    Navigator.of(this.context).push(MaterialPageRoute(
+                      builder: (_) => MicTestPage(settings: _settings),
+                    ));
+                  },
+                  icon: const Icon(Icons.tune),
+                  label: const Text('Calibrate with your piano'),
                 ),
                 const SizedBox(height: 8),
                 SwitchListTile(

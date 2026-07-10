@@ -28,14 +28,13 @@ class _TrainingPageState extends State<TrainingPage> {
     });
   }
 
-  String? get _nextLessonId {
-    for (final level in curriculum) {
-      for (final lesson in level.lessons) {
-        if ((_progress[lesson.id] ?? 0) == 0) return lesson.id;
-      }
-    }
-    return null; // everything has at least one star
-  }
+  String? get _nextLessonId =>
+      TrainingProgress.nextLessonId(curriculum, _progress);
+
+  /// Once every lesson has a star, the highlighted tile is a review pick
+  /// (weakest lesson) rather than a fresh "next" — the badge copy reflects
+  /// that.
+  bool get _isReviewPick => TrainingProgress.allStarred(curriculum, _progress);
 
   Future<void> _openLesson(Lesson lesson) async {
     final play = await showDialog<bool>(
@@ -66,7 +65,8 @@ class _TrainingPageState extends State<TrainingPage> {
         builder: (_) => PracticePage(
           song: lesson.build(),
           track: 0,
-          mode: PracticeMode.wait,
+          mode: lesson.continuous ? PracticeMode.continuous : PracticeMode.wait,
+          octaveStrict: lesson.octaveStrict ? true : null,
           settings: widget.settings,
         ),
       ),
@@ -81,6 +81,7 @@ class _TrainingPageState extends State<TrainingPage> {
   @override
   Widget build(BuildContext context) {
     final next = _nextLessonId;
+    final nextLabel = _isReviewPick ? 'review' : 'next';
     return Scaffold(
       appBar: AppBar(
         title: const Text('Training'),
@@ -108,6 +109,7 @@ class _TrainingPageState extends State<TrainingPage> {
                       lesson: lesson,
                       stars: _progress[lesson.id] ?? 0,
                       isNext: lesson.id == next,
+                      nextLabel: nextLabel,
                       onTap: () => _openLesson(lesson),
                     ),
                 ],
@@ -125,12 +127,14 @@ class _LessonTile extends StatelessWidget {
   final Lesson lesson;
   final int stars;
   final bool isNext;
+  final String nextLabel;
   final VoidCallback onTap;
 
   const _LessonTile({
     required this.lesson,
     required this.stars,
     required this.isNext,
+    required this.nextLabel,
     required this.onTap,
   });
 
@@ -168,8 +172,8 @@ class _LessonTile extends StatelessWidget {
                   ),
                 if (isNext) ...[
                   const Spacer(),
-                  const Text('next',
-                      style: TextStyle(
+                  Text(nextLabel,
+                      style: const TextStyle(
                           color: Colors.cyanAccent, fontSize: 12)),
                 ],
               ],

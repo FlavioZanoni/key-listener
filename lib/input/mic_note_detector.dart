@@ -79,6 +79,13 @@ class MicNoteDetector extends NoteInput {
   static const double _rmsThreshold = 0.008;
   static const double _yinProbability = 0.75;
 
+  /// A locally-prominent peak at the octave below [pitch]'s fundamental,
+  /// this loud relative to [pitch]'s own fundamental, means the lower note
+  /// is what's actually sounding: every partial of [pitch] coincides with
+  /// an even harmonic of the note an octave down, so the harmonic scorer
+  /// alone can't tell them apart. Used to reject a false note-on.
+  static const double _subOctaveRatio = 0.5;
+
   final Stream<Uint8List> Function()? _streamFactory;
   final int sampleRate;
   final PitchDetector _yin;
@@ -121,6 +128,29 @@ class MicNoteDetector extends NoteInput {
   double lastRms = 0;
   final Map<int, double> lastScores = {}; // normalized score per expected
   double get onThreshold => _onRatio;
+
+  /// FFT-path detection latency: onset to confirmed note-on takes
+  /// `_onFrames` confirming hops of `_hopSize` samples, plus roughly half
+  /// the analysis window (the window's centre — where its energy is
+  /// concentrated — lags the true onset by about `_windowSize / 2`
+  /// samples). ≈70ms at 44.1kHz. [DetectedNote.at] is backdated by this so
+  /// downstream hit-timing judges against the estimated physical onset, not
+  /// the moment detection finished.
+  Duration get _fftLatency => Duration(
+      microseconds: (((_onFrames - 1) * _hopSize + _windowSize / 2) /
+              sampleRate *
+              Duration.microsecondsPerSecond)
+          .round());
+
+  /// Blind-YIN detection latency: a run needs 3 agreeing hops to emit, but
+  /// the first hop's analysis window already contains the onset, so only 2
+  /// hops of genuine additional delay apply, plus roughly half the YIN
+  /// window.
+  Duration get _yinLatency => Duration(
+      microseconds: ((2 * _hopSize + _yinWindow / 2) /
+              sampleRate *
+              Duration.microsecondsPerSecond)
+          .round());
 
   @override
   Stream<DetectedNote> get notes => _controller.stream;
@@ -288,19 +318,44 @@ class MicNoteDetector extends NoteInput {
       hist.add(rawScore);
       if (hist.length > 6) hist.removeAt(0);
       lastScores[pitch] = score;
-      final neighbor = math.max(
-            _harmonicScore(pitch - 1, mags, meanMag).$1,
-            _harmonicScore(pitch + 1, mags, meanMag).$1,
-          ) /
-          meanMag /
-          _partialWeightSum;
 
       // `present >= 2` kills harmonic-coincidence false positives: a single
       // shared partial (e.g. F4's 3rd harmonic == C4's 4th) can't verify a
       // note on its own.
-      final isOn = score >= _onRatio &&
+      var isOn = score >= _onRatio &&
           present >= 2 &&
-          score >= neighbor * _neighborMargin;
+          _beatsNeighbors(pitch, mags);
+
+      // Sub-octave rejection: every partial of `pitch` coincides with an
+      // even harmonic of the note an octave down, so a lone lower note can
+      // score `pitch` as sounding. If the octave-down fundamental is itself
+      // a prominent peak and loud enough to plausibly be what's actually
+      // ringing, don't verify `pitch` off of it. Skipped for octave chords
+      // (pitch - 12 also expected) since the two can't be disambiguated
+      // this way.
+      // ponytail: this only catches the lower-octave-ALONE case; an octave
+      // played on top of its lower neighbour still slips through — that
+      // needs even/odd-harmonic-ratio analysis, not just peak comparison.
+      if (isOn && !_expected.contains(pitch - 12)) {
+        final f0 = 440 * math.pow(2, (pitch - 69) / 12);
+        final binWidth = sampleRate / _windowSize;
+        final f0Bin = (f0 / binWidth).round();
+        final subBin = (f0 / 2 / binWidth).round();
+        if (f0Bin >= 1 &&
+            f0Bin < mags.length - 1 &&
+            subBin >= 1 &&
+            subBin < mags.length - 1) {
+          final f0Mag = math.max(
+              mags[f0Bin - 1], math.max(mags[f0Bin], mags[f0Bin + 1]));
+          final subMag = math.max(
+              mags[subBin - 1], math.max(mags[subBin], mags[subBin + 1]));
+          if (_isLocalPeak(mags, subBin, subMag) &&
+              subMag > f0Mag * _subOctaveRatio) {
+            isOn = false;
+          }
+        }
+      }
+
       final staysOn =
           _sounding.contains(pitch) && score >= _offRatio && present >= 1;
 
@@ -316,8 +371,9 @@ class MicNoteDetector extends NoteInput {
         _emitted.add(pitch);
         _sounding.add(pitch);
         if (!_controller.isClosed) {
-          _controller
-              .add(DetectedNote(pitch, DateTime.now(), verified: true));
+          _controller.add(DetectedNote(
+              pitch, DateTime.now().subtract(_fftLatency),
+              verified: true));
         }
       }
 
@@ -343,6 +399,35 @@ class MicNoteDetector extends NoteInput {
     _yinRunNote = null;
     _yinRunCount = 0;
     _yinRunEmitted = false;
+  }
+
+  /// The expected pitch must out-score its semitone neighbours, compared
+  /// only over partials whose FFT bins are genuinely distinct (≥2 bins
+  /// apart, so the ±1-bin peak windows don't overlap). At bass pitches a
+  /// semitone is narrower than one bin — a naive full comparison samples
+  /// the note against itself and blocks low notes from ever verifying.
+  bool _beatsNeighbors(int pitch, Float64List mags) {
+    final binWidth = sampleRate / _windowSize;
+    final f0 = 440 * math.pow(2, (pitch - 69) / 12);
+    for (final neighborPitch in [pitch - 1, pitch + 1]) {
+      final fn = 440 * math.pow(2, (neighborPitch - 69) / 12);
+      var own = 0.0, other = 0.0, distinct = 0;
+      for (var k = 1; k <= _partials; k++) {
+        final b0 = (f0 * k / binWidth).round();
+        final bn = (fn * k / binWidth).round();
+        if (b0 < 1 || b0 >= mags.length - 1) break;
+        if (bn < 1 || bn >= mags.length - 1) continue;
+        if ((b0 - bn).abs() < 2) continue; // same/adjacent bin: no info
+        distinct++;
+        own += math.max(mags[b0 - 1], math.max(mags[b0], mags[b0 + 1])) / k;
+        other += math.max(mags[bn - 1], math.max(mags[bn], mags[bn + 1])) / k;
+      }
+      // No resolvable partials (very low notes): can't distinguish, so
+      // don't block — `present >= 2` still guards against transients.
+      if (distinct == 0) continue;
+      if (own < other * _neighborMargin) return false;
+    }
+    return true;
   }
 
   bool _detectOnset(Float64List mags) {
@@ -434,7 +519,8 @@ class MicNoteDetector extends NoteInput {
     if (_yinRunCount >= 3 && !_yinRunEmitted) {
       _yinRunEmitted = true;
       if (!_controller.isClosed) {
-        _controller.add(DetectedNote(midi, DateTime.now()));
+        _controller
+            .add(DetectedNote(midi, DateTime.now().subtract(_yinLatency)));
       }
     }
   }

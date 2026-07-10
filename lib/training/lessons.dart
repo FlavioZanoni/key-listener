@@ -8,11 +8,21 @@ class Lesson {
   final String theory;
   final Song Function() build;
 
+  /// True for lessons that specifically teach octaves and are otherwise
+  /// gameable by playing the same key every time regardless of octave.
+  final bool octaveStrict;
+
+  /// True for lessons that run in PracticeMode.continuous (timed, falling
+  /// notes scored against the clock) instead of the default wait mode.
+  final bool continuous;
+
   const Lesson({
     required this.id,
     required this.title,
     required this.theory,
     required this.build,
+    this.octaveStrict = false,
+    this.continuous = false,
   });
 }
 
@@ -55,6 +65,22 @@ Song _chords(String title, List<List<int>> chords, {int chordMs = 1200}) {
   return _song(title, notes, chords.length * chordMs);
 }
 
+/// Like [_melody] but some slots are silent: a null entry is a rest that
+/// still takes up its beat, so the surrounding notes stay on the grid.
+Song _melodyWithRests(String title, List<int?> slots) {
+  final notes = <NoteEvent>[
+    for (var i = 0; i < slots.length; i++)
+      if (slots[i] != null)
+        NoteEvent(
+          pitch: slots[i]!,
+          startMs: i * _noteMs,
+          durationMs: _noteMs - 100,
+          track: 0,
+        ),
+  ];
+  return _song(title, notes, slots.length * _noteMs);
+}
+
 Song _song(String title, List<NoteEvent> notes, int endMs) {
   notes.sort((a, b) => a.startMs.compareTo(b.startMs));
   return Song(
@@ -91,6 +117,7 @@ final List<LessonLevel> curriculum = [
           '— it sits just left of every group of TWO black keys. Find and '
           'play each C: they are all "the same note", just higher or lower.',
       build: () => _melody('Find every C', [60, 72, 48, 60, 72, 60, 48, 60]),
+      octaveStrict: true,
     ),
     Lesson(
       id: 'two-black-group',
@@ -132,6 +159,7 @@ final List<LessonLevel> curriculum = [
           'pattern. Every block you learn transfers like this.',
       build: () =>
           _melody('C position, octave up', _upDown([72, 74, 76, 77, 79])),
+      octaveStrict: true,
     ),
     Lesson(
       id: 'g-position',
@@ -162,6 +190,7 @@ final List<LessonLevel> curriculum = [
           'repeats.',
       build: () => _melody('C major, two octaves',
           _upDown([..._scale(60), ..._scale(72).skip(1)])),
+      octaveStrict: true,
     ),
     Lesson(
       id: 'scale-g-major',
@@ -250,6 +279,7 @@ final List<LessonLevel> curriculum = [
           'shape stretched across the keyboard.',
       build: () => _melody('C arpeggio, two octaves',
           _upDown([60, 64, 67, 72, 76, 79, 84])),
+      octaveStrict: true,
     ),
     Lesson(
       id: 'g-f-arpeggios',
@@ -309,6 +339,79 @@ final List<LessonLevel> curriculum = [
         64, 62, 60, 62, 64, 64, 64,
         64, 62, 62, 64, 62, 60,
       ]),
+    ),
+  ]),
+  LessonLevel('7 · Left hand', [
+    Lesson(
+      id: 'bass-c-landmarks',
+      title: 'Bass C landmarks',
+      theory:
+          'The left hand lives below middle C. On Yamaha keyboards middle C '
+          'is labeled C3 — so the C an octave below that, C2, is your next '
+          'landmark down. Find C3, then C2.',
+      build: () => _melody('Bass C landmarks', [48, 36, 48, 36, 48]),
+      octaveStrict: true,
+    ),
+    Lesson(
+      id: 'left-hand-c-position',
+      title: 'Left-hand C position',
+      theory:
+          'Pinky on C, thumb on G — the left hand mirrors the right. Same '
+          'five-finger shape as C position, just down in the bass: C D E F G.',
+      build: () =>
+          _melody('Left-hand C position', _upDown([48, 50, 52, 53, 55])),
+    ),
+    Lesson(
+      id: 'left-hand-c-scale',
+      title: 'Left-hand C major scale',
+      theory:
+          'The same major-scale recipe, played by the left hand one octave '
+          'below middle C. Get comfortable running it up and down here — '
+          'you will use it to anchor bass lines.',
+      build: () => _melody('Left-hand C major scale', _upDown(_scale(48))),
+    ),
+    Lesson(
+      id: 'bass-roots',
+      title: 'Bass roots C-G-Am-F',
+      theory:
+          'The left hand often just plays the chord\'s root — one note, low '
+          'and steady, while the right hand plays the tune. C, G, A minor, F: '
+          'the same four chords from the pop progression, reduced to roots.',
+      build: () => _melody('Bass roots C-G-Am-F', [48, 43, 45, 41, 48, 43, 45, 41]),
+    ),
+  ]),
+  LessonLevel('8 · Rhythm', [
+    Lesson(
+      id: 'rhythm-steady-quarters',
+      title: 'Steady quarter notes',
+      theory:
+          'Now timing matters: this lesson runs on the clock instead of '
+          'waiting for you. Play exactly when the falling block reaches the '
+          'line. Turn on the metronome (the timer icon) to hear the beat.',
+      build: () => _melody('Steady quarter notes', List.filled(16, 60)),
+      continuous: true,
+    ),
+    Lesson(
+      id: 'rhythm-quarters-rests',
+      title: 'Quarters and rests',
+      theory:
+          'Not every beat gets a note. Play on beats 1 and 3 of each bar and '
+          'stay silent — don\'t press anything — on beats 2 and 4. Counting '
+          'through the rests is as much a skill as playing the notes.',
+      build: () => _melodyWithRests(
+          'Quarters and rests', List.generate(32, (i) => i.isEven ? 60 : null)),
+      continuous: true,
+    ),
+    Lesson(
+      id: 'rhythm-two-note',
+      title: 'Two-note rhythm',
+      theory:
+          'Alternate between two notes in steady time: C, G, C, G. Keeping '
+          'the rhythm even while the pitch changes is the real challenge '
+          'here — don\'t let the jump throw off your timing.',
+      build: () => _melody(
+          'Two-note rhythm', List.generate(16, (i) => i.isEven ? 60 : 67)),
+      continuous: true,
     ),
   ]),
 ];

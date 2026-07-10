@@ -8,6 +8,10 @@ import '../ui/falling_notes_view.dart' show NoteState;
 
 enum PracticeMode { wait, continuous }
 
+/// Timing quality of a continuous-mode hit, judged at the note's estimated
+/// physical onset (mic latency compensated).
+enum HitGrade { perfect, good, ok }
+
 /// Drives one practice session: song clock, hit/miss judging, score.
 /// The page owns a Ticker and calls [tick]; UI reads fields and repaints
 /// on notifyListeners.
@@ -16,6 +20,22 @@ class PracticeEngine extends ChangeNotifier {
   static const int hitWindowMs = 250; // continuous mode: ± window
   static const int chordWindowMs = 50; // notes this close are "due together"
   static const int flashMs = 250; // key flash duration
+
+  /// Grade thresholds on |onset - note start|, continuous mode.
+  static const int perfectMs = 90;
+  static const int goodMs = 180;
+
+  /// Continuous mode judges a note missed only this long after its hit
+  /// window closes, leaving room for a late-arriving (mic latency) hit.
+  static const int missGraceMs = 300;
+
+  /// Wait mode: chord members must land within this of the first one,
+  /// otherwise the chord resets — arpeggiating through it doesn't count.
+  static const int chordSpreadMs = 300;
+
+  /// Ignore blind (unverified) detections this long after a verified hit:
+  /// they're almost always the hit note's own attack transients.
+  static const int blindSuppressMs = 400;
 
   final PracticeMode mode;
   final NoteInput input;
@@ -50,6 +70,16 @@ class PracticeEngine extends ChangeNotifier {
   int hits = 0;
   int misses = 0;
 
+  /// Continuous-mode timing feedback: counts per grade, plus the latest
+  /// grade for the HUD flash.
+  final Map<HitGrade, int> gradeCounts = {};
+  HitGrade? lastGrade;
+  DateTime? lastGradeAt;
+
+  /// Listen-through mode: the clock free-runs, nothing is judged, and the
+  /// page sounds the notes so the learner can hear the piece first.
+  bool listen = false;
+
   int? lastHeardPitch; // live mic feedback for the HUD
   DateTime? lastHeardAt; // when it was heard, for fading the indicator
 
@@ -65,6 +95,13 @@ class PracticeEngine extends ChangeNotifier {
   StreamSubscription<DetectedNote>? _sub;
   int _cursor = 0; // first note that can still change state
   final int _songEndMs;
+
+  DateTime? _lastHitAt; // wall time of the last hit (blind suppression)
+  final Map<int, DateTime> _autoPlayedUntil = {}; // pitch class -> expiry
+
+  // Wait-mode chord simultaneity tracking.
+  final List<int> _chordHitIndices = [];
+  DateTime? _chordFirstHitAt;
 
   PracticeEngine({
     required Song song,
@@ -159,8 +196,15 @@ class PracticeEngine extends ChangeNotifier {
   void _jumpTo(double targetMs) {
     positionMs = targetMs;
     for (var i = 0; i < notes.length; i++) {
-      if (notes[i].endMs >= targetMs) noteStates[i] = NoteState.upcoming;
+      if (notes[i].endMs >= targetMs) {
+        // Un-count replayed notes so looping can't inflate hits/accuracy.
+        if (noteStates[i] == NoteState.hit) hits--;
+        if (noteStates[i] == NoteState.missed) misses--;
+        noteStates[i] = NoteState.upcoming;
+      }
     }
+    _chordHitIndices.clear();
+    _chordFirstHitAt = null;
     _cursor = 0;
     _advanceCursor();
     _nextBeat = 0;
@@ -185,7 +229,9 @@ class PracticeEngine extends ChangeNotifier {
       return;
     }
 
-    if (mode == PracticeMode.wait) {
+    if (listen) {
+      // Listen-through: free-run, nothing judged.
+    } else if (mode == PracticeMode.wait) {
       // Freeze the clock at the earliest unplayed note.
       for (var i = _cursor; i < notes.length; i++) {
         if (noteStates[i] != NoteState.upcoming) continue;
@@ -193,9 +239,11 @@ class PracticeEngine extends ChangeNotifier {
         break;
       }
     } else {
-      // Continuous: judge notes that scrolled past the hit window as missed.
+      // Continuous: judge notes as missed once they're past the hit window
+      // plus a grace for mic detection latency (a late-arriving event may
+      // still be an on-time hit once its onset is backdated).
       for (var i = _cursor; i < notes.length; i++) {
-        if (notes[i].startMs > next - hitWindowMs) break;
+        if (notes[i].startMs > next - hitWindowMs - missGraceMs) break;
         if (noteStates[i] == NoteState.upcoming) {
           noteStates[i] = NoteState.missed;
           misses++;
@@ -235,7 +283,15 @@ class PracticeEngine extends ChangeNotifier {
   }
 
   bool get _allJudged =>
-      mode == PracticeMode.continuous || _cursor >= notes.length;
+      listen || mode == PracticeMode.continuous || _cursor >= notes.length;
+
+  /// The app itself sounded [pitch] (accompaniment / listen mode): ignore
+  /// blind mic detections of that pitch class briefly, so speaker audio
+  /// picked up by the mic isn't judged as a wrong note.
+  void noteAutoPlayed(int pitch) {
+    _autoPlayedUntil[pitch % 12] =
+        DateTime.now().add(const Duration(milliseconds: 2000));
+  }
 
   void _advanceCursor() {
     while (_cursor < notes.length &&
@@ -250,10 +306,17 @@ class PracticeEngine extends ChangeNotifier {
   void _onNote(DetectedNote heard) {
     lastHeardPitch = heard.pitch;
     lastHeardAt = heard.at;
-    if (!running || finished) {
+    if (!running || finished || listen) {
       notifyListeners();
       return;
     }
+
+    // heard.at is the estimated physical onset (the detector backdates its
+    // pipeline latency); the song clock has moved on since. Judge timing at
+    // where the clock was when the key was actually struck.
+    final latencyMs =
+        DateTime.now().difference(heard.at).inMilliseconds.clamp(0, 500);
+    final onsetPos = positionMs - latencyMs * speed;
 
     int? matched;
     if (mode == PracticeMode.wait) {
@@ -268,7 +331,7 @@ class PracticeEngine extends ChangeNotifier {
         if (notes[i].startMs > positionMs + hitWindowMs) break;
         if (noteStates[i] == NoteState.upcoming &&
             _pitchMatches(notes[i].pitch, heard.pitch) &&
-            (notes[i].startMs - positionMs).abs() <= hitWindowMs) {
+            (notes[i].startMs - onsetPos).abs() <= hitWindowMs) {
           matched = i;
           break;
         }
@@ -276,29 +339,89 @@ class PracticeEngine extends ChangeNotifier {
     }
 
     if (matched != null) {
-      noteStates[matched] = NoteState.hit;
-      hits++;
+      if (mode == PracticeMode.wait) {
+        _recordWaitHit(matched, heard.at);
+      } else {
+        noteStates[matched] = NoteState.hit;
+        hits++;
+        final err = (onsetPos - notes[matched].startMs).abs();
+        final grade = err <= perfectMs
+            ? HitGrade.perfect
+            : err <= goodMs
+                ? HitGrade.good
+                : HitGrade.ok;
+        gradeCounts[grade] = (gradeCounts[grade] ?? 0) + 1;
+        lastGrade = grade;
+        lastGradeAt = DateTime.now();
+        score += switch (grade) {
+              HitGrade.perfect => 150,
+              HitGrade.good => 100,
+              HitGrade.ok => 50,
+            } +
+            10 * (streak).clamp(0, 20);
+      }
       streak++;
       if (streak > bestStreak) bestStreak = streak;
-      score += 100 + 10 * (streak - 1).clamp(0, 20);
+      _lastHitAt = DateTime.now();
       // Flash the note's own key, so the feedback lands where the falling
       // block is even when the heard octave differs.
       _pressedUntil[notes[matched].pitch] = positionMs + flashMs;
       _advanceCursor();
       _pushExpected();
     } else {
-      _wrongUntil[heard.pitch] = positionMs + flashMs;
-      if (mode == PracticeMode.continuous) streak = 0;
-      if (mode == PracticeMode.wait) {
-        // Attribute the fumble to the note being waited on.
-        final due = _dueIndices;
-        if (due.isNotEmpty) {
-          final p = notes[due.first].pitch;
-          struggles[p] = (struggles[p] ?? 0) + 1;
+      // Blind (unverified) detections right after a hit are usually the hit
+      // note's own attack transients; ones matching app-sounded pitches are
+      // the speaker. Neither is the player playing a wrong note.
+      final wasJustHit = _lastHitAt != null &&
+          DateTime.now().difference(_lastHitAt!).inMilliseconds <
+              blindSuppressMs;
+      final autoExpiry = _autoPlayedUntil[heard.pitch % 12];
+      final wasAutoPlayed =
+          autoExpiry != null && DateTime.now().isBefore(autoExpiry);
+      if (!wasJustHit && !wasAutoPlayed) {
+        _wrongUntil[heard.pitch] = positionMs + flashMs;
+        if (mode == PracticeMode.continuous) streak = 0;
+        if (mode == PracticeMode.wait) {
+          // Attribute the fumble to the note being waited on.
+          final due = _dueIndices;
+          if (due.isNotEmpty) {
+            final p = notes[due.first].pitch;
+            struggles[p] = (struggles[p] ?? 0) + 1;
+          }
         }
       }
     }
     notifyListeners();
+  }
+
+  /// Wait-mode hit bookkeeping with chord-simultaneity enforcement: chord
+  /// members must land within [chordSpreadMs] of the first one, or the
+  /// partially-played chord resets and must be struck together again.
+  void _recordWaitHit(int matched, DateTime at) {
+    if (_chordHitIndices.isNotEmpty &&
+        at.difference(_chordFirstHitAt!).inMilliseconds > chordSpreadMs) {
+      final rootPitch = notes[_chordHitIndices.first].pitch;
+      for (final i in _chordHitIndices) {
+        noteStates[i] = NoteState.upcoming;
+        hits--;
+      }
+      struggles[rootPitch] = (struggles[rootPitch] ?? 0) + 1;
+      _chordHitIndices.clear();
+      _chordFirstHitAt = null;
+      _cursor = 0;
+      _advanceCursor();
+      // The current note begins the fresh attempt.
+    }
+    noteStates[matched] = NoteState.hit;
+    hits++;
+    if (_dueIndices.isEmpty) {
+      // Chord (or single note) complete.
+      _chordHitIndices.clear();
+      _chordFirstHitAt = null;
+    } else {
+      _chordFirstHitAt ??= at;
+      _chordHitIndices.add(matched);
+    }
   }
 
   @override

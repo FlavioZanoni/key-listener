@@ -1,6 +1,11 @@
 /// A detected note-on from whatever input source is active.
 class DetectedNote {
   final int pitch; // MIDI note number
+
+  /// Estimated physical onset time, i.e. when the key was actually struck —
+  /// not when this event was emitted. Detection pipelines need several hops
+  /// of confirmation before they can report a note-on, so [at] is backdated
+  /// by that pipeline's latency to approximate the real onset instant.
   final DateTime at;
 
   /// True when the note was confirmed score-informed (harmonic verification
