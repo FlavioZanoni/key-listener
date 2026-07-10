@@ -11,7 +11,8 @@ const sampleRate = 44100;
 double _midiToHz(int midi) => 440 * math.pow(2, (midi - 69) / 12).toDouble();
 
 /// Piano-ish tone: fundamental + 1/k-weighted harmonics, exponential decay.
-Uint8List tone(List<int> pitches, double seconds, {double amp = 0.4}) {
+Uint8List tone(List<int> pitches, double seconds,
+    {double amp = 0.4, int harmonics = 4}) {
   final n = (sampleRate * seconds).round();
   final bytes = ByteData(n * 2);
   for (var i = 0; i < n; i++) {
@@ -19,7 +20,7 @@ Uint8List tone(List<int> pitches, double seconds, {double amp = 0.4}) {
     var s = 0.0;
     for (final pitch in pitches) {
       final f0 = _midiToHz(pitch);
-      for (var k = 1; k <= 4; k++) {
+      for (var k = 1; k <= harmonics; k++) {
         s += math.sin(2 * math.pi * f0 * k * t) / k;
       }
     }
@@ -135,6 +136,19 @@ void main() {
     final events = await run(d, []);
     final verified = events.where((e) => e.verified).map((e) => e.pitch);
     expect(verified, contains(48));
+  });
+
+  test('blind YIN reports an expected pitch the harmonic verifier missed',
+      () async {
+    // A pure sine has one partial, so harmonic verification (present >= 2)
+    // can never confirm it — the blind path must still report it so the
+    // engine can accept the note instead of appearing deaf.
+    final d = make([tone([60], 0.6, harmonics: 1), silence(0.3)]);
+    d.setExpected({60});
+    final events = await run(d, []);
+    expect(events.where((e) => e.verified), isEmpty);
+    expect(events.where((e) => !e.verified).map((e) => e.pitch),
+        contains(60));
   });
 
   test('a note already ringing when it becomes expected cannot satisfy it',

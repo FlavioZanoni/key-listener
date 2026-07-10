@@ -127,7 +127,9 @@ class _PracticePageState extends State<PracticePage>
       // is skipped — our own speaker audio would satisfy the detector's
       // harmonic check. Echo cancellation would be the real fix.
       if (active && _accompany && !expectedClasses.contains(n.pitch % 12)) {
-        _tones.play(n.pitch, volume: 0.5);
+        // Quiet enough that the speaker doesn't bury the player's own
+        // piano in the mic signal — the phone plays and listens at once.
+        _tones.play(n.pitch, volume: 0.4);
         _engine.noteAutoPlayed(n.pitch);
       }
     }

@@ -533,8 +533,12 @@ class MicNoteDetector extends NoteInput {
     return m > bg[bg.length ~/ 2] * _peakProminence + 1e-12;
   }
 
-  /// Blind YIN over the window tail: only reports pitches whose pitch class
-  /// is NOT expected — wrong-note feedback and the heard-note HUD.
+  /// Blind YIN over the window tail: wrong-note feedback, the heard-note
+  /// HUD, and — crucially — a fallback path for expected notes the
+  /// harmonic verifier misses (quiet playing, accompaniment noise, a
+  /// threshold calibrated stricter than the player's touch). The engine
+  /// treats a blind pitch-class match as a hit, and its post-hit
+  /// suppression absorbs the duplicate when both paths fire.
   Future<void> _runBlindYin(List<double> window) async {
     final tail = window.sublist(window.length - _yinWindow);
     final result = await _yin.getPitchFromFloatBuffer(tail);
@@ -544,8 +548,7 @@ class MicNoteDetector extends NoteInput {
       midi = _frequencyToMidi(result.pitch);
     }
 
-    final expectedClasses = {for (final p in _expected) p % 12};
-    if (midi == null || expectedClasses.contains(midi % 12)) {
+    if (midi == null) {
       _yinRunNote = null;
       _yinRunCount = 0;
       _yinRunEmitted = false;

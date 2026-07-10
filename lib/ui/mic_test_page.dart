@@ -26,16 +26,24 @@ const _calibrationTargets = {48, 60, 72};
 
 /// A strike's peak score must clear this floor to be recorded at all.
 /// Broadband room noise scores ≈1 under the detector's normalization
-/// (max-of-3-bins over the spectral median), so the floor sits well above
-/// that: only a real, firm note registers. If nothing registers, the fix
-/// is a closer mic — not a calibration built from noise peaks.
-const _calibrationFloor = 2.0;
+/// (max-of-3-bins over the spectral median), so the floor sits above that
+/// but low enough that NORMAL playing registers — 2.0 forced users to
+/// pound the keys, calibrating the threshold to fortissimo and making
+/// ordinary playing invisible in songs.
+const _calibrationFloor = 1.4;
+
+/// A strike also ends when its score falls this far below its own peak,
+/// even while still above the floor — otherwise the natural ring of one
+/// strike bridges into the next and consecutive strikes merge into one.
+const _strikeEndFraction = 0.6;
 
 /// Number of firm strikes to collect before computing a new sensitivity.
 const _calibrationStrikeCount = 3;
 
 /// Places the on-threshold at ~62% of a firm strike's score.
-const _calibrationTargetRatio = 3.0 * 1.6;
+// Threshold lands at ~45% of a normal strike's level (was 62%), leaving
+// headroom for softer in-song playing and accompaniment noise.
+const _calibrationTargetRatio = 3.0 * 2.2;
 
 class _MicTestPageState extends State<MicTestPage> {
   late MicNoteDetector _detector;
@@ -120,15 +128,13 @@ class _MicTestPageState extends State<MicTestPage> {
       if (s > maxScore) maxScore = s;
     }
 
-    if (maxScore >= _calibrationFloor) {
-      if (!_aboveFloor) {
-        _aboveFloor = true;
-        _peakSinceFloor = maxScore;
-      } else if (maxScore > _peakSinceFloor) {
-        _peakSinceFloor = maxScore;
-      }
-    } else if (_aboveFloor) {
-      // Fell back below the floor: the strike is over, record its peak.
+    // A strike ends when the score falls below the floor OR well below its
+    // own peak — the relative cut keeps one strike's ring from bridging
+    // into the next press and merging them.
+    final strikeOver = _aboveFloor &&
+        (maxScore < _calibrationFloor ||
+            maxScore < _peakSinceFloor * _strikeEndFraction);
+    if (strikeOver) {
       _aboveFloor = false;
       _strikes.add(_peakSinceFloor);
       _peakSinceFloor = 0;
@@ -136,6 +142,9 @@ class _MicTestPageState extends State<MicTestPage> {
         _finishCalibration();
         return;
       }
+    } else if (maxScore >= _calibrationFloor) {
+      _aboveFloor = true;
+      if (maxScore > _peakSinceFloor) _peakSinceFloor = maxScore;
     }
     setState(() {});
   }
@@ -273,7 +282,8 @@ class _MicTestPageState extends State<MicTestPage> {
           const SizedBox(height: 8),
           const Text(
             'Play middle C — the C nearest the middle of your keyboard — '
-            'firmly, 3 times.',
+            '3 times, at your normal playing volume. Keep the phone where '
+            'it sits when you practice.',
             style: TextStyle(color: Colors.white70),
           ),
           const SizedBox(height: 12),
