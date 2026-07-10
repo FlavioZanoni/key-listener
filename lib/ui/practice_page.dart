@@ -62,14 +62,17 @@ class _PracticePageState extends State<PracticePage>
   int _ownCursor = 0; // next practiced note to sound (listen mode)
   double _lastAutoPos = double.negativeInfinity;
 
+  late final MicNoteDetector _detector;
+
   @override
   void initState() {
     super.initState();
+    _detector = MicNoteDetector(sensitivity: widget.settings.micFactor);
     _engine = PracticeEngine(
       song: widget.song,
       track: widget.track,
       mode: widget.mode,
-      input: MicNoteDetector(sensitivity: widget.settings.micFactor),
+      input: _detector,
       octaveStrict: widget.octaveStrict ?? widget.settings.octaveStrict,
     );
     _otherNotes = [
@@ -230,6 +233,7 @@ class _PracticePageState extends State<PracticePage>
                 ),
                 _hud(context),
                 _heardIndicator(),
+                _almostHint(),
                 if (_engine.positionMs < 0 && _engine.running) _countIn(),
                 if (_engine.finished) _results(context),
               ],
@@ -321,6 +325,11 @@ class _PracticePageState extends State<PracticePage>
                   _engine.running ? Icons.pause : Icons.play_arrow,
                   color: Colors.white70),
             ),
+            IconButton(
+              tooltip: 'Restart',
+              onPressed: _restart,
+              icon: const Icon(Icons.replay, color: Colors.white70),
+            ),
             if (_engine.hasBeats)
               IconButton(
                 tooltip: 'Metronome',
@@ -392,6 +401,58 @@ class _PracticePageState extends State<PracticePage>
             ],
           ],
         ),
+      ),
+    );
+  }
+
+  /// Shown when the mic is picking the expected note up at just under the
+  /// detection threshold. Without this, a slightly-too-strict threshold is
+  /// indistinguishable from a dead mic: the blind pitch display mutes
+  /// expected notes (to avoid duplicate events), so near-miss playing
+  /// produces no feedback anywhere.
+  Widget _almostHint() {
+    if (widget.mode != PracticeMode.wait ||
+        _engine.listen ||
+        !_engine.running ||
+        _engine.finished ||
+        _engine.expectedPitches.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    var best = 0.0;
+    for (final s in _detector.lastScores.values) {
+      if (s > best) best = s;
+    }
+    final ratio = best / _detector.onThreshold;
+    // Broadband room noise scores ~1/3 of the default threshold; only show
+    // for genuinely-almost signals.
+    if (ratio < 0.55 || ratio >= 1.0) return const SizedBox.shrink();
+    return SafeArea(
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: Padding(
+          // Just below the heard-note indicator pill.
+          padding: const EdgeInsets.only(top: 58),
+          child: Text(
+            'Almost heard you — play firmer, or recalibrate in Settings',
+            style: TextStyle(
+                color: Colors.amberAccent.withValues(alpha: 0.9),
+                fontSize: 13),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Full session reset: same song, track, mode, and settings.
+  void _restart() {
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(
+        builder: (_) => PracticePage(
+            song: widget.song,
+            track: widget.track,
+            mode: widget.mode,
+            octaveStrict: widget.octaveStrict,
+            settings: widget.settings),
       ),
     );
   }
@@ -519,16 +580,7 @@ class _PracticePageState extends State<PracticePage>
                 ),
                 const SizedBox(width: 12),
                 FilledButton(
-                  onPressed: () => Navigator.of(context).pushReplacement(
-                    MaterialPageRoute(
-                      builder: (_) => PracticePage(
-                          song: widget.song,
-                          track: widget.track,
-                          mode: widget.mode,
-                          octaveStrict: widget.octaveStrict,
-                          settings: widget.settings),
-                    ),
-                  ),
+                  onPressed: _restart,
                   child: const Text('Play again'),
                 ),
               ]),

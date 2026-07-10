@@ -268,7 +268,7 @@ void main() {
     expect(engine.gradeCounts[HitGrade.ok], 1);
   });
 
-  test('wait-mode chords must be struck together, not arpeggiated', () async {
+  test('wait-mode slow chords are accepted but count a stumble', () async {
     final chordSong = Song(
       title: 'chord',
       tracks: const [SongTrack(index: 0, name: 't', noteCount: 2)],
@@ -288,18 +288,32 @@ void main() {
     engine.tick(10000); // frozen at the chord
     expect(engine.expectedPitches, {60, 64});
 
-    // First member now, second "played" well beyond the spread window
-    // (simulated by backdating the first onset far into the past).
+    // First member long before the second (simulated by backdating the
+    // first onset far into the past): accepted, but it costs a stumble —
+    // never a reset, which would lock out a beginner who can't span the
+    // chord yet.
     await input.play(60, onsetAgoMs: 1000);
     expect(engine.hits, 1);
-    await input.play(64); // 1000ms after the first: chord resets
-    expect(engine.hits, 1); // 64 counted, 60 reverted
-    expect(engine.noteStates.where((s) => s == NoteState.hit).length, 1);
-
-    await input.play(60); // together with 64 this time (within spread)
-    engine.tick(10000);
+    await input.play(64); // 1000ms after the first
     expect(engine.hits, 2);
+    expect(engine.struggles.values.fold(0, (a, b) => a + b), 1);
+    engine.tick(10000);
     expect(engine.finished, true);
+
+    // A chord struck together costs nothing.
+    final input2 = FakeInput();
+    final engine2 = PracticeEngine(
+      song: chordSong,
+      track: 0,
+      mode: PracticeMode.wait,
+      input: input2,
+    );
+    await engine2.start();
+    engine2.tick(10000);
+    await input2.play(60);
+    await input2.play(64);
+    expect(engine2.hits, 2);
+    expect(engine2.struggles, isEmpty);
   });
 
   test('blind detections right after a hit do not count as wrong notes',

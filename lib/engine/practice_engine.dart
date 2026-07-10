@@ -415,23 +415,16 @@ class PracticeEngine extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Wait-mode hit bookkeeping with chord-simultaneity enforcement: chord
-  /// members must land within [chordSpreadMs] of the first one, or the
-  /// partially-played chord resets and must be struck together again.
+  /// Wait-mode hit bookkeeping with chord-simultaneity feedback: a chord
+  /// member landing more than [chordSpreadMs] after the first one counts a
+  /// stumble against the chord, but the note is still accepted. Wait mode
+  /// is the learning mode — hard-reverting slow chords locks a beginner
+  /// who can't yet span the chord out of the song entirely.
   void _recordWaitHit(int matched, DateTime at) {
     if (_chordHitIndices.isNotEmpty &&
         at.difference(_chordFirstHitAt!).inMilliseconds > chordSpreadMs) {
       final rootPitch = notes[_chordHitIndices.first].pitch;
-      for (final i in _chordHitIndices) {
-        noteStates[i] = NoteState.upcoming;
-        hits--;
-      }
       struggles[rootPitch] = (struggles[rootPitch] ?? 0) + 1;
-      _chordHitIndices.clear();
-      _chordFirstHitAt = null;
-      _cursor = 0;
-      _advanceCursor();
-      // The current note begins the fresh attempt.
     }
     noteStates[matched] = NoteState.hit;
     hits++;
