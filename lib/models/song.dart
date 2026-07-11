@@ -4,12 +4,14 @@ class NoteEvent {
   final int startMs;
   final int durationMs;
   final int track; // index into Song.tracks
+  final int velocity; // MIDI velocity 1..127 (dynamics)
 
   const NoteEvent({
     required this.pitch,
     required this.startMs,
     required this.durationMs,
     required this.track,
+    this.velocity = 96,
   });
 
   int get endMs => startMs + durationMs;
@@ -20,10 +22,14 @@ class SongTrack {
   final String name;
   final int noteCount;
 
+  /// General MIDI program (instrument patch) for playback; 0 = piano.
+  final int program;
+
   const SongTrack({
     required this.index,
     required this.name,
     required this.noteCount,
+    this.program = 0,
   });
 }
 

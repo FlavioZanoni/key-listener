@@ -2,7 +2,7 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
-import '../audio/tone_player.dart';
+import '../audio/midi_synth.dart';
 import '../engine/practice_engine.dart';
 import '../input/auto_note_input.dart';
 import '../models/song.dart';
@@ -51,7 +51,12 @@ class _PracticePageState extends State<PracticePage>
   AudioPool? _click;
   AudioPool? _clickAccent;
 
-  final TonePlayer _tones = TonePlayer();
+  /// Sounding notes we started: (endMs, program, pitch), released when the
+  /// clock passes their end (or on rewind/dispose).
+  final List<(int, int, int)> _activeNotes = [];
+  late final Map<int, int> _trackPrograms = {
+    for (final t in widget.song.tracks) t.index: t.program
+  };
 
   /// Non-practiced tracks (the "other hand"), sorted by startMs: sounded as
   /// accompaniment when enabled, never shown — extra falling notes read as
@@ -138,41 +143,70 @@ class _PracticePageState extends State<PracticePage>
       _engine.expectedPitches.isNotEmpty &&
       DateTime.now().difference(_posChangedAt).inSeconds >= 5;
 
-  /// Sounds app-played notes as they cross the hit line: the other hand's
-  /// accompaniment, and (in listen mode) the practiced track itself.
+  /// Sounds app-played notes as they cross the hit line — the other tracks
+  /// as accompaniment, and (in listen mode) the practiced track itself —
+  /// through the soundfont synth with each track's real instrument,
+  /// velocity, and duration.
   void _autoPlay() {
     final pos = _engine.positionMs;
     if (pos < _lastAutoPos) {
-      // Rewound (A–B loop / replay): rewind the cursors too.
+      // Rewound (A–B loop / replay): rewind the cursors, silence the rest.
       _otherCursor = _rewound(_otherNotes, pos);
       _ownCursor = _rewound(_engine.notes, pos);
+      _releaseAllNotes();
     }
     _lastAutoPos = pos;
     final active = _engine.running && !_engine.finished;
 
-    final expectedClasses = {for (final p in _engine.expectedPitches) p % 12};
+    // Release notes whose written duration has elapsed.
+    _activeNotes.removeWhere((a) {
+      if (a.$1 > pos) return false;
+      MidiSynth.instance.noteOff(a.$2, a.$3);
+      return true;
+    });
+
+    // ponytail: with the mic live, accompaniment sharing a pitch class
+    // with an expected note is skipped — our own speaker audio would
+    // satisfy the detector's harmonic check. Echo cancellation would be
+    // the real fix. MIDI input and listen mode have no such conflict, so
+    // there the music plays complete.
+    final micLive = !_input.midiActive;
+    final expectedClasses = micLive && !_engine.listen
+        ? {for (final p in _engine.expectedPitches) p % 12}
+        : const <int>{};
+
     while (_otherCursor < _otherNotes.length &&
         _otherNotes[_otherCursor].startMs <= pos) {
       final n = _otherNotes[_otherCursor++];
-      // ponytail: accompaniment sharing a pitch class with an expected note
-      // is skipped — our own speaker audio would satisfy the detector's
-      // harmonic check. Echo cancellation would be the real fix.
-      if (active && _accompany && !expectedClasses.contains(n.pitch % 12)) {
-        // Quiet enough that the speaker doesn't bury the player's own
-        // piano in the mic signal — the phone plays and listens at once.
-        _tones.play(n.pitch, volume: 0.4);
-        _engine.noteAutoPlayed(n.pitch);
+      if (active &&
+          _accompany &&
+          !expectedClasses.contains(n.pitch % 12)) {
+        _sound(n, quiet: micLive);
       }
     }
 
     while (_ownCursor < _engine.notes.length &&
         _engine.notes[_ownCursor].startMs <= pos) {
       final n = _engine.notes[_ownCursor++];
-      if (active && _engine.listen) {
-        _tones.play(n.pitch, volume: 0.9);
-        _engine.noteAutoPlayed(n.pitch);
-      }
+      if (active && _engine.listen) _sound(n);
     }
+  }
+
+  void _sound(NoteEvent n, {bool quiet = false}) {
+    final program = _trackPrograms[n.track] ?? 0;
+    // Quiet: don't bury the player's piano in the mic signal — the phone
+    // plays and listens at once.
+    final velocity = quiet ? (n.velocity * 0.6).round() : n.velocity;
+    MidiSynth.instance.noteOn(program, n.pitch, velocity);
+    if (!_input.midiActive) _engine.noteAutoPlayed(n.pitch);
+    _activeNotes.add((n.endMs, program, n.pitch));
+  }
+
+  void _releaseAllNotes() {
+    for (final a in _activeNotes) {
+      MidiSynth.instance.noteOff(a.$2, a.$3);
+    }
+    _activeNotes.clear();
   }
 
   /// First index of [list] with `startMs >= pos` (lists sorted by startMs).
@@ -195,7 +229,7 @@ class _PracticePageState extends State<PracticePage>
     _engine.dispose();
     _click?.dispose();
     _clickAccent?.dispose();
-    _tones.dispose();
+    _releaseAllNotes();
     super.dispose();
   }
 

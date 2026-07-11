@@ -28,11 +28,13 @@ class MidiLoader {
     // First pass: build notes + a display name per *original* track index.
     final rawNotesByTrack = <List<_RawNote>>[];
     final rawNames = <String>[];
+    final rawPrograms = <int>[];
 
     for (var trackIndex = 0; trackIndex < midiFile.tracks.length; trackIndex++) {
       final track = midiFile.tracks[trackIndex];
       rawNotesByTrack.add(_parseTrack(track, tempoMap));
       rawNames.add(_trackName(track, trackIndex));
+      rawPrograms.add(_trackProgram(track));
     }
 
     // Second pass: drop empty tracks and remap indices into the final list.
@@ -49,6 +51,7 @@ class MidiLoader {
         index: finalIndex,
         name: rawNames[trackIndex],
         noteCount: rawNotes.length,
+        program: rawPrograms[trackIndex],
       ));
 
       for (final raw in rawNotes) {
@@ -57,6 +60,7 @@ class MidiLoader {
           startMs: raw.startMs,
           durationMs: raw.durationMs,
           track: finalIndex,
+          velocity: raw.velocity,
         ));
       }
     }
@@ -131,15 +135,15 @@ class MidiLoader {
   /// tick.
   static List<_RawNote> _parseTrack(List<MidiEvent> track, _TempoMap tempoMap) {
     final notes = <_RawNote>[];
-    // pending[channel][pitch] = FIFO queue of the absolute tick each
-    // unmatched NoteOn started at.
-    final pending = <int, Map<int, List<int>>>{};
+    // pending[channel][pitch] = FIFO queue of (absolute tick, velocity) for
+    // each unmatched NoteOn.
+    final pending = <int, Map<int, List<(int, int)>>>{};
     var tick = 0;
 
     void closeEarliest(int channel, int pitch, int endTick) {
       final queue = pending[channel]?[pitch];
       if (queue == null || queue.isEmpty) return; // stray NoteOff, ignore
-      final startTick = queue.removeAt(0);
+      final (startTick, velocity) = queue.removeAt(0);
       final startMs = tempoMap.tickToMs(startTick);
       final endMs = tempoMap.tickToMs(endTick);
       final durationMs = endMs - startMs;
@@ -147,6 +151,7 @@ class MidiLoader {
         pitch: pitch,
         startMs: startMs,
         durationMs: durationMs < 0 ? 0 : durationMs,
+        velocity: velocity,
       ));
     }
 
@@ -164,7 +169,9 @@ class MidiLoader {
           closeEarliest(event.channel, event.noteNumber, tick);
         } else {
           final byPitch = pending.putIfAbsent(event.channel, () => {});
-          byPitch.putIfAbsent(event.noteNumber, () => []).add(tick);
+          byPitch
+              .putIfAbsent(event.noteNumber, () => [])
+              .add((tick, event.velocity));
         }
       } else if (event is NoteOffEvent) {
         closeEarliest(event.channel, event.noteNumber, tick);
@@ -177,7 +184,7 @@ class MidiLoader {
     for (final byPitch in pending.values) {
       for (final entry in byPitch.entries) {
         final pitch = entry.key;
-        for (final startTick in entry.value) {
+        for (final (startTick, velocity) in entry.value) {
           final startMs = tempoMap.tickToMs(startTick);
           final endMs = tempoMap.tickToMs(lastTick);
           final durationMs = endMs - startMs;
@@ -185,12 +192,22 @@ class MidiLoader {
             pitch: pitch,
             startMs: startMs,
             durationMs: durationMs < 0 ? 0 : durationMs,
+            velocity: velocity,
           ));
         }
       }
     }
 
     return notes;
+  }
+
+  /// The track's General MIDI program (instrument): first ProgramChange
+  /// wins; piano when the track never sets one.
+  static int _trackProgram(List<MidiEvent> track) {
+    for (final event in track) {
+      if (event is ProgramChangeMidiEvent) return event.programNumber;
+    }
+    return 0;
   }
 }
 
@@ -199,11 +216,13 @@ class _RawNote {
   final int pitch;
   final int startMs;
   final int durationMs;
+  final int velocity;
 
   const _RawNote({
     required this.pitch,
     required this.startMs,
     required this.durationMs,
+    required this.velocity,
   });
 }
 
