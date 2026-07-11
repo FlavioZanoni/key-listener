@@ -63,15 +63,12 @@ class _PracticePageState extends State<PracticePage>
   /// distracting clutter, not context.
   late final List<NoteEvent> _otherNotes;
 
-  /// Accompaniment defaults OFF in mic-input wait mode: the phone plays and
-  /// listens at once, and a dense accompaniment from its own speaker buries
-  /// the player's piano in the mic signal (measured: a 14-tone ring produces
-  /// ZERO detection events for a correctly-played note). Wait mode is the
-  /// note-finding mode — it needs a quiet phone. Continuous mode keeps it,
-  /// and when a MIDI keyboard connects it turns on everywhere (no mic to
-  /// interfere with) unless the player has toggled it themselves.
-  late bool _accompany = widget.mode == PracticeMode.continuous;
-  bool _accompanyTouched = false;
+  /// The song's other instruments play by default — the piece should sound
+  /// like the piece (user's explicit call). With the mic live this costs
+  /// detection accuracy (speaker audio buries the player's piano; measured
+  /// as zero events under a dense ring), mitigated by the quieter mix and
+  /// the expected-pitch-class skip below — and moot over USB MIDI.
+  bool _accompany = true;
   int _otherCursor = 0; // next _otherNotes entry to sound
   int _ownCursor = 0; // next practiced note to sound (listen mode)
   double _lastAutoPos = double.negativeInfinity;
@@ -125,11 +122,6 @@ class _PracticePageState extends State<PracticePage>
       _prevPosMs = _engine.positionMs;
       _posChangedAt = DateTime.now();
     }
-    // A MIDI keyboard means no mic to protect: enable the music unless the
-    // player has expressed a preference.
-    if (_input.midiActive && !_accompanyTouched && !_accompany) {
-      _accompany = true;
-    }
     _autoPlay();
   }
 
@@ -178,10 +170,11 @@ class _PracticePageState extends State<PracticePage>
     while (_otherCursor < _otherNotes.length &&
         _otherNotes[_otherCursor].startMs <= pos) {
       final n = _otherNotes[_otherCursor++];
+      // Listen mode always plays the full arrangement, toggle or not.
       if (active &&
-          _accompany &&
+          (_accompany || _engine.listen) &&
           !expectedClasses.contains(n.pitch % 12)) {
-        _sound(n, quiet: micLive);
+        _sound(n, quiet: micLive && !_engine.listen);
       }
     }
 
@@ -418,11 +411,8 @@ class _PracticePageState extends State<PracticePage>
             ),
             if (_otherNotes.isNotEmpty)
               IconButton(
-                tooltip: 'Play the other hand',
-                onPressed: () => setState(() {
-                  _accompany = !_accompany;
-                  _accompanyTouched = true;
-                }),
+                tooltip: 'Play the other instruments',
+                onPressed: () => setState(() => _accompany = !_accompany),
                 icon: Icon(Icons.piano,
                     color: _accompany ? Colors.cyanAccent : Colors.white30),
               ),
