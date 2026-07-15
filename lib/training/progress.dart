@@ -33,7 +33,7 @@ class TrainingProgress {
 
   /// Picks the recommended next lesson: the first with zero stars, so a
   /// learner works through the curriculum in order. Once every lesson has
-  /// at least one star, "next" becomes "review your weakest" — the lesson
+  /// at least one star, "next" becomes "review your weakest" - the lesson
   /// with the lowest star count, first among ties. Returns null only when
   /// [curriculum] has no lessons at all.
   static String? nextLessonId(
@@ -53,7 +53,7 @@ class TrainingProgress {
     return weakest?.id;
   }
 
-  /// True once every lesson in [curriculum] has at least one star — the
+  /// True once every lesson in [curriculum] has at least one star - the
   /// point at which [nextLessonId] switches from "next" to "review".
   static bool allStarred(
       List<LessonLevel> curriculum, Map<String, int> progress) {

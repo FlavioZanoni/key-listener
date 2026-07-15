@@ -59,15 +59,15 @@ class _PracticePageState extends State<PracticePage>
   };
 
   /// Non-practiced tracks (the "other hand"), sorted by startMs: sounded as
-  /// accompaniment when enabled, never shown — extra falling notes read as
+  /// accompaniment when enabled, never shown - extra falling notes read as
   /// distracting clutter, not context.
   late final List<NoteEvent> _otherNotes;
 
-  /// The song's other instruments play by default — the piece should sound
+  /// The song's other instruments play by default - the piece should sound
   /// like the piece (user's explicit call). With the mic live this costs
   /// detection accuracy (speaker audio buries the player's piano; measured
   /// as zero events under a dense ring), mitigated by the quieter mix and
-  /// the expected-pitch-class skip below — and moot over USB MIDI.
+  /// the expected-pitch-class skip below - and moot over USB MIDI.
   bool _accompany = true;
   int _otherCursor = 0; // next _otherNotes entry to sound
   int _ownCursor = 0; // next practiced note to sound (listen mode)
@@ -133,7 +133,7 @@ class _PracticePageState extends State<PracticePage>
   }
 
   /// Wait mode has been frozen on the same notes for a while: the player is
-  /// stuck — time to show diagnostics instead of silence.
+  /// stuck - time to show diagnostics instead of silence.
   bool get _stuck =>
       widget.mode == PracticeMode.wait &&
       _engine.running &&
@@ -142,8 +142,8 @@ class _PracticePageState extends State<PracticePage>
       _engine.expectedPitches.isNotEmpty &&
       DateTime.now().difference(_posChangedAt).inSeconds >= 5;
 
-  /// Sounds app-played notes as they cross the hit line — the other tracks
-  /// as accompaniment, and (in listen mode) the practiced track itself —
+  /// Sounds app-played notes as they cross the hit line - the other tracks
+  /// as accompaniment, and (in listen mode) the practiced track itself -
   /// through the soundfont synth with each track's real instrument,
   /// velocity, and duration.
   void _autoPlay() {
@@ -165,7 +165,7 @@ class _PracticePageState extends State<PracticePage>
     });
 
     // ponytail: with the mic live, accompaniment sharing a pitch class
-    // with an expected note is skipped — our own speaker audio would
+    // with an expected note is skipped - our own speaker audio would
     // satisfy the detector's harmonic check. Echo cancellation would be
     // the real fix. MIDI input and listen mode have no such conflict, so
     // there the music plays complete.
@@ -194,7 +194,7 @@ class _PracticePageState extends State<PracticePage>
 
   void _sound(NoteEvent n, {bool quiet = false}) {
     final program = _trackPrograms[n.track] ?? 0;
-    // Quiet: don't bury the player's piano in the mic signal — the phone
+    // Quiet: don't bury the player's piano in the mic signal - the phone
     // plays and listens at once.
     final velocity = quiet ? (n.velocity * 0.6).round() : n.velocity;
     MidiSynth.instance.noteOn(program, n.pitch, velocity);
@@ -375,7 +375,7 @@ class _PracticePageState extends State<PracticePage>
     );
   }
 
-  /// Brief confirmation of what a HUD toggle just did — the icons alone
+  /// Brief confirmation of what a HUD toggle just did - the icons alone
   /// aren't self-explanatory for new users.
   void _toast(String message) {
     ScaffoldMessenger.of(context)
@@ -431,8 +431,8 @@ class _PracticePageState extends State<PracticePage>
                   _engine.setListen(!_engine.listen);
                 });
                 _toast(_engine.listen
-                    ? 'Listen mode — the app plays the song'
-                    : 'Your turn — restarting from the top');
+                    ? 'Listen mode - the app plays the song'
+                    : 'Your turn - restarting from the top');
               },
               icon: Icon(Icons.headphones,
                   color:
@@ -459,9 +459,9 @@ class _PracticePageState extends State<PracticePage>
               onPressed: () {
                 setState(_engine.toggleLoopPoint);
                 _toast(_engine.loopEndMs != null
-                    ? 'Loop set — this section repeats'
+                    ? 'Loop set - this section repeats'
                     : _engine.loopStartMs != null
-                        ? 'Loop start set — press again at the end'
+                        ? 'Loop start set - press again at the end'
                         : 'Loop cleared');
               },
               icon: Icon(Icons.repeat,
@@ -539,7 +539,7 @@ class _PracticePageState extends State<PracticePage>
           // Just below the heard-note indicator pill.
           padding: const EdgeInsets.only(top: 58),
           child: Text(
-            'Almost heard you — play firmer, or recalibrate in Settings',
+            'Almost heard you - play firmer, or recalibrate in Settings',
             style: TextStyle(
                 color: Colors.amberAccent.withValues(alpha: 0.9),
                 fontSize: 13),
@@ -551,7 +551,7 @@ class _PracticePageState extends State<PracticePage>
 
   /// Diagnostics shown after being frozen on the same notes for a while:
   /// what the game wants, what the mic hears, and how strong the signal is
-  /// relative to the trigger — plus an escape hatch. Turns "it's stuck and
+  /// relative to the trigger - plus an escape hatch. Turns "it's stuck and
   /// silent" into something the player (and a bug report) can act on.
   Widget _stuckPanel() {
     final expected = _engine.expectedPitches.toList()..sort();
@@ -582,7 +582,7 @@ class _PracticePageState extends State<PracticePage>
       final device = _input.midiDeviceName;
       signalLine = device != null
           ? '$heardLine · MIDI: $device'
-          : 'MIDI: no keyboard found — check the USB cable';
+          : 'MIDI: no keyboard found - check the USB cable';
     }
 
     return SafeArea(
@@ -675,10 +675,10 @@ class _PracticePageState extends State<PracticePage>
 
   /// Mode-appropriate summary line: continuous is scored against the clock,
   /// wait mode can't miss (the clock waits) so accuracy would always read
-  /// 100% — report stumbles instead. Listen mode reports nothing.
+  /// 100% - report stumbles instead. Listen mode reports nothing.
   String _summaryLine() {
     final total = _engine.notes.length;
-    if (_engine.listen) return 'That was the whole piece — now you play it!';
+    if (_engine.listen) return 'That was the whole piece - now you play it!';
     if (widget.mode == PracticeMode.continuous) {
       final accuracy = total == 0 ? 0 : (_engine.hits * 100 ~/ total);
       return '$accuracy% · ${_engine.hits}/$total notes'

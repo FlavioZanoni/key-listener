@@ -1,7 +1,7 @@
 import 'package:flutter_midi_pro/flutter_midi_pro.dart';
 
 /// Real-instrument note playback through a bundled General MIDI soundfont
-/// (assets/sf2/TimGM6mb.sf2) — songs sound like the actual music instead of
+/// (assets/sf2/TimGM6mb.sf2) - songs sound like the actual music instead of
 /// a synthetic tone stack. One app-wide instance: the soundfont loads once,
 /// and each GM program (instrument) gets its own MIDI channel.
 class MidiSynth {
@@ -23,7 +23,7 @@ class MidiSynth {
     if (existing != null) return existing;
     var channel = _nextChannel++;
     if (channel == 9) channel = _nextChannel++; // GM percussion: never use
-    // ponytail: >15 distinct instruments all share the last channel —
+    // ponytail: >15 distinct instruments all share the last channel -
     // no real song needs that many simultaneous programs.
     if (channel > 15) channel = 15;
     _programChannel[program] = channel; // claim before the await (no races)

@@ -123,7 +123,7 @@ class _SongSelectPageState extends State<SongSelectPage> {
     });
   }
 
-  /// Default to the track with the most notes — usually the melody.
+  /// Default to the track with the most notes - usually the melody.
   int _defaultTrack(Song song) {
     var best = 0;
     for (final t in song.tracks) {
@@ -221,7 +221,7 @@ class _SongSelectPageState extends State<SongSelectPage> {
                 const SizedBox(height: 16),
                 const Text(
                     'A USB MIDI keyboard (USB-TO-HOST port) is used '
-                    'automatically whenever one is connected — exact and '
+                    'automatically whenever one is connected - exact and '
                     'instant. The settings below apply to the microphone.',
                     style: TextStyle(fontSize: 12, color: Colors.white54)),
                 const SizedBox(height: 8),
@@ -470,7 +470,7 @@ class _SongSelectPageState extends State<SongSelectPage> {
   }
 }
 
-/// Ode to Joy melody, 120 BPM quarter notes — lets the app be tried
+/// Ode to Joy melody, 120 BPM quarter notes - lets the app be tried
 /// end-to-end before any .mid file is at hand.
 Song _demoSong() {
   const q = 500; // quarter note ms at 120 BPM

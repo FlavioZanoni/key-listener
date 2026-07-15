@@ -7,7 +7,7 @@ import 'note_input.dart';
 
 /// USB MIDI [NoteInput]: reads note-on/off directly from a class-compliant
 /// keyboard (e.g. a Yamaha PSR's USB-TO-HOST port through a USB-C/OTG
-/// cable). Exact pitches, negligible latency, immune to room acoustics —
+/// cable). Exact pitches, negligible latency, immune to room acoustics -
 /// when available, strictly better than microphone detection.
 ///
 /// Auto-connects to the first MIDI device with input ports and re-scans on
@@ -80,7 +80,7 @@ class MidiNoteInput extends NoteInput {
   }
 
   /// Minimal MIDI stream parser: note-on/off with running status support.
-  /// ponytail: a message split across packets is dropped — USB MIDI
+  /// ponytail: a message split across packets is dropped - USB MIDI
   /// delivers whole messages per packet in practice.
   void _parse(Uint8List data) {
     var i = 0;

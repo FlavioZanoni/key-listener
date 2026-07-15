@@ -107,14 +107,14 @@ List<int> minorTriad(int root) => [root, root + 3, root + 3 + 4];
 // -- Curriculum -------------------------------------------------------------
 
 final List<LessonLevel> curriculum = [
-  LessonLevel('1 · Landmarks — the keyboard repeats', [
+  LessonLevel('1 · Landmarks - the keyboard repeats', [
     Lesson(
       id: 'find-c',
       title: 'Find every C',
       theory:
           'The keyboard is one pattern repeated over and over: every 12 keys '
           'it starts again. That repeat is called an OCTAVE. C is your anchor '
-          '— it sits just left of every group of TWO black keys. Find and '
+          ' -  it sits just left of every group of TWO black keys. Find and '
           'play each C: they are all "the same note", just higher or lower.',
       build: () => _melody('Find every C', [60, 72, 48, 60, 72, 60, 48, 60]),
       octaveStrict: true,
@@ -125,7 +125,7 @@ final List<LessonLevel> curriculum = [
       theory:
           'The two-black-key group is home to C, D and E: C on its left, D '
           'in the middle, E on its right. Learn them here and you know them '
-          'in every octave — the pattern never changes.',
+          'in every octave - the pattern never changes.',
       build: () =>
           _melody('C · D · E', _upDown([60, 62, 64]) + _upDown([72, 74, 76])),
     ),
@@ -135,7 +135,7 @@ final List<LessonLevel> curriculum = [
       theory:
           'The three-black-key group holds the other four white keys: F, G, '
           'A, B from left to right. Together with C-D-E that is all seven '
-          'letter names — then the octave repeats.',
+          'letter names - then the octave repeats.',
       build: () =>
           _melody('F · G · A · B', _upDown([65, 67, 69, 71]) + [72, 60]),
     ),
@@ -145,7 +145,7 @@ final List<LessonLevel> curriculum = [
       id: 'c-position',
       title: 'C position',
       theory:
-          'Rest five fingers on C D E F G — thumb on C. This "five-finger '
+          'Rest five fingers on C D E F G - thumb on C. This "five-finger '
           'position" is the building block of countless melodies. Walk up '
           'and back down without moving your hand.',
       build: () => _melody('C position', _upDown([60, 62, 64, 65, 67])),
@@ -171,7 +171,7 @@ final List<LessonLevel> curriculum = [
       build: () => _melody('G position', _upDown([67, 69, 71, 72, 74])),
     ),
   ]),
-  LessonLevel('3 · The major scale — one movable pattern', [
+  LessonLevel('3 · The major scale - one movable pattern', [
     Lesson(
       id: 'scale-c-major',
       title: 'C major scale',
@@ -186,7 +186,7 @@ final List<LessonLevel> curriculum = [
       title: 'C major, two octaves',
       theory:
           'Chain the pattern: where the scale ends (C), the next octave '
-          'begins. Two octaves up and down — feel how the same shape just '
+          'begins. Two octaves up and down - feel how the same shape just '
           'repeats.',
       build: () => _melody('C major, two octaves',
           _upDown([..._scale(60), ..._scale(72).skip(1)])),
@@ -197,7 +197,7 @@ final List<LessonLevel> curriculum = [
       title: 'G major scale',
       theory:
           'The recipe W-W-H-W-W-W-H works from ANY starting note. From G it '
-          'needs one black key — F# — to keep the step sizes right. Same '
+          'needs one black key - F# - to keep the step sizes right. Same '
           'pattern, new key.',
       build: () => _melody('G major scale', _upDown(_scale(67))),
     ),
@@ -215,19 +215,19 @@ final List<LessonLevel> curriculum = [
       title: 'D major scale',
       theory:
           'Two black keys this time: F# and C#. By now you are not '
-          'memorizing keys — you are applying one recipe. That is the whole '
+          'memorizing keys - you are applying one recipe. That is the whole '
           'trick professionals use.',
       build: () => _melody('D major scale', _upDown(_scale(62))),
     ),
   ]),
-  LessonLevel('4 · Chords — stacked building blocks', [
+  LessonLevel('4 · Chords - stacked building blocks', [
     Lesson(
       id: 'c-triad-broken',
       title: 'C major chord, broken',
       theory:
           'A major chord is three notes stacked with a fixed spacing: the '
           'root, then 4 half-steps up, then 3 more. From C: C E G. First '
-          'play them one at a time — this "broken chord" is the shape your '
+          'play them one at a time - this "broken chord" is the shape your '
           'hand will hold.',
       build: () => _melody(
           'C major chord, broken', [60, 64, 67, 64, 60, 64, 67, 72, 67, 60]),
@@ -248,7 +248,7 @@ final List<LessonLevel> curriculum = [
       id: 'minor-triads',
       title: 'Minor chords: Am and Dm',
       theory:
-          'Flip the spacing — 3 half-steps then 4 — and the chord turns '
+          'Flip the spacing - 3 half-steps then 4 - and the chord turns '
           'MINOR: sadder, darker. A minor is A C E; D minor is D F A. One '
           'tiny change, completely different mood.',
       build: () => _chords('Minor chords: Am and Dm', [
@@ -260,7 +260,7 @@ final List<LessonLevel> curriculum = [
       id: 'pop-progression',
       title: 'The pop progression: C G Am F',
       theory:
-          'These four chords — C, G, A minor, F — power an absurd number of '
+          'These four chords - C, G, A minor, F - power an absurd number of '
           'famous songs. Loop them until the changes feel automatic and you '
           'can already accompany half the radio.',
       build: () => _chords('The pop progression: C G Am F', [
@@ -269,13 +269,13 @@ final List<LessonLevel> curriculum = [
       ]),
     ),
   ]),
-  LessonLevel('5 · Arpeggios — chords in motion', [
+  LessonLevel('5 · Arpeggios - chords in motion', [
     Lesson(
       id: 'c-arpeggio',
       title: 'C arpeggio, two octaves',
       theory:
           'Play a chord one note at a time and keep climbing through the '
-          'next octave: that is an arpeggio. C E G C E G C — the chord '
+          'next octave: that is an arpeggio. C E G C E G C - the chord '
           'shape stretched across the keyboard.',
       build: () => _melody('C arpeggio, two octaves',
           _upDown([60, 64, 67, 72, 76, 79, 84])),
@@ -295,7 +295,7 @@ final List<LessonLevel> curriculum = [
       title: 'A minor arpeggio',
       theory:
           'The minor shape (3+4) in motion: A C E A C E A. Compare its '
-          'colour with the C major arpeggio — same keys area, different '
+          'colour with the C major arpeggio - same keys area, different '
           'mood.',
       build: () =>
           _melody('A minor arpeggio', _upDown([57, 60, 64, 69, 72, 76, 81])),
@@ -306,7 +306,7 @@ final List<LessonLevel> curriculum = [
       theory:
           'Break a chord in the order low-high-middle-high and repeat: '
           'C G E G. This "Alberti bass" is the classic left-hand engine of '
-          'Mozart-era music — one chord shape, endless motion.',
+          'Mozart-era music - one chord shape, endless motion.',
       build: () => _melody('Alberti bass pattern', [
         60, 67, 64, 67, 60, 67, 64, 67, //
         65, 72, 69, 72, 65, 72, 69, 72,
@@ -331,7 +331,7 @@ final List<LessonLevel> curriculum = [
       id: 'mary-lamb',
       title: 'Mary Had a Little Lamb',
       theory:
-          'Three notes — E, D, C — carry the whole melody. Simple tunes are '
+          'Three notes - E, D, C - carry the whole melody. Simple tunes are '
           'scale fragments in disguise; hear the pattern, not the notes.',
       build: () => _melody('Mary Had a Little Lamb', [
         64, 62, 60, 62, 64, 64, 64, //
@@ -347,7 +347,7 @@ final List<LessonLevel> curriculum = [
       title: 'Bass C landmarks',
       theory:
           'The left hand lives below middle C. On Yamaha keyboards middle C '
-          'is labeled C3 — so the C an octave below that, C2, is your next '
+          'is labeled C3 - so the C an octave below that, C2, is your next '
           'landmark down. Find C3, then C2.',
       build: () => _melody('Bass C landmarks', [48, 36, 48, 36, 48]),
       octaveStrict: true,
@@ -356,7 +356,7 @@ final List<LessonLevel> curriculum = [
       id: 'left-hand-c-position',
       title: 'Left-hand C position',
       theory:
-          'Pinky on C, thumb on G — the left hand mirrors the right. Same '
+          'Pinky on C, thumb on G - the left hand mirrors the right. Same '
           'five-finger shape as C position, just down in the bass: C D E F G.',
       build: () =>
           _melody('Left-hand C position', _upDown([48, 50, 52, 53, 55])),
@@ -366,7 +366,7 @@ final List<LessonLevel> curriculum = [
       title: 'Left-hand C major scale',
       theory:
           'The same major-scale recipe, played by the left hand one octave '
-          'below middle C. Get comfortable running it up and down here — '
+          'below middle C. Get comfortable running it up and down here - '
           'you will use it to anchor bass lines.',
       build: () => _melody('Left-hand C major scale', _upDown(_scale(48))),
     ),
@@ -374,7 +374,7 @@ final List<LessonLevel> curriculum = [
       id: 'bass-roots',
       title: 'Bass roots C-G-Am-F',
       theory:
-          'The left hand often just plays the chord\'s root — one note, low '
+          'The left hand often just plays the chord\'s root - one note, low '
           'and steady, while the right hand plays the tune. C, G, A minor, F: '
           'the same four chords from the pop progression, reduced to roots.',
       build: () => _melody('Bass roots C-G-Am-F', [48, 43, 45, 41, 48, 43, 45, 41]),
@@ -396,7 +396,7 @@ final List<LessonLevel> curriculum = [
       title: 'Quarters and rests',
       theory:
           'Not every beat gets a note. Play on beats 1 and 3 of each bar and '
-          'stay silent — don\'t press anything — on beats 2 and 4. Counting '
+          'stay silent - don\'t press anything - on beats 2 and 4. Counting '
           'through the rests is as much a skill as playing the notes.',
       build: () => _melodyWithRests(
           'Quarters and rests', List.generate(32, (i) => i.isEven ? 60 : null)),
@@ -408,7 +408,7 @@ final List<LessonLevel> curriculum = [
       theory:
           'Alternate between two notes in steady time: C, G, C, G. Keeping '
           'the rhythm even while the pitch changes is the real challenge '
-          'here — don\'t let the jump throw off your timing.',
+          'here - don\'t let the jump throw off your timing.',
       build: () => _melody(
           'Two-note rhythm', List.generate(16, (i) => i.isEven ? 60 : 67)),
       continuous: true,

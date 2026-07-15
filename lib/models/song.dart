@@ -67,7 +67,7 @@ class Song {
 
   /// Copy of this song with [track]'s notes octave-shifted into [lo]..[hi]
   /// (MIDI pitches, inclusive). Fixed keyboard sizes use this so the rendered
-  /// keyboard stays its real size and no practiced note lands off-keyboard —
+  /// keyboard stays its real size and no practiced note lands off-keyboard -
   /// a note the player's instrument can't reach is moved to the octave where
   /// they'd actually play it. Other tracks (audio-only accompaniment) are
   /// left untouched.
@@ -92,7 +92,7 @@ class Song {
     );
   }
 
-  // ponytail: assumes hi - lo >= 11 (an octave) — true for every keyboard
+  // ponytail: assumes hi - lo >= 11 (an octave) - true for every keyboard
   // size; a narrower range would need clamping instead.
   static int _foldPitch(int pitch, int lo, int hi) {
     var p = pitch;

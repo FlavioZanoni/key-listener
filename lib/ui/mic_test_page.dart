@@ -27,13 +27,13 @@ const _calibrationTargets = {48, 60, 72};
 /// A strike's peak score must clear this floor to be recorded at all.
 /// Broadband room noise scores ≈1 under the detector's normalization
 /// (max-of-3-bins over the spectral median), so the floor sits above that
-/// but low enough that NORMAL playing registers — 2.0 forced users to
+/// but low enough that NORMAL playing registers - 2.0 forced users to
 /// pound the keys, calibrating the threshold to fortissimo and making
 /// ordinary playing invisible in songs.
 const _calibrationFloor = 1.4;
 
 /// A strike also ends when its score falls this far below its own peak,
-/// even while still above the floor — otherwise the natural ring of one
+/// even while still above the floor - otherwise the natural ring of one
 /// strike bridges into the next and consecutive strikes merge into one.
 const _strikeEndFraction = 0.6;
 
@@ -50,7 +50,7 @@ class _MicTestPageState extends State<MicTestPage> {
   StreamSubscription<DetectedNote>? _sub;
   Timer? _refresh;
   int _target = 60;
-  String _lastEvent = '—';
+  String _lastEvent = ' - ';
   Color _lastEventColor = Colors.white38;
   String? _error;
 
@@ -129,7 +129,7 @@ class _MicTestPageState extends State<MicTestPage> {
     }
 
     // A strike ends when the score falls below the floor OR well below its
-    // own peak — the relative cut keeps one strike's ring from bridging
+    // own peak - the relative cut keeps one strike's ring from bridging
     // into the next press and merging them.
     final strikeOver = _aboveFloor &&
         (maxScore < _calibrationFloor ||
@@ -165,7 +165,7 @@ class _MicTestPageState extends State<MicTestPage> {
     setState(() {
       _calibrating = false;
       _calibrationResult = 'Sensitivity set to ${newFactor.toStringAsFixed(1)} '
-          '— threshold now sits comfortably under your piano\'s level.';
+          ' -  threshold now sits comfortably under your piano\'s level.';
     });
 
     await _restartDetector(expected: {_target});
@@ -281,7 +281,7 @@ class _MicTestPageState extends State<MicTestPage> {
                   fontWeight: FontWeight.w700, color: Colors.cyanAccent)),
           const SizedBox(height: 8),
           const Text(
-            'Play middle C — the C nearest the middle of your keyboard — '
+            'Play middle C - the C nearest the middle of your keyboard - '
             '3 times, at your normal playing volume. Keep the phone where '
             'it sits when you practice.',
             style: TextStyle(color: Colors.white70),

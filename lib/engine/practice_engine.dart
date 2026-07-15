@@ -30,20 +30,20 @@ class PracticeEngine extends ChangeNotifier {
   static const int missGraceMs = 300;
 
   /// Wait mode: chord members must land within this of the first one,
-  /// otherwise the chord resets — arpeggiating through it doesn't count.
+  /// otherwise the chord resets - arpeggiating through it doesn't count.
   static const int chordSpreadMs = 300;
 
   /// Wait mode: once at least half a chord's members are verified and no
   /// further hit arrives for this long, the rest complete automatically.
   /// Close chord members can mask each other beyond the FFT's resolution
-  /// (a F#2+G#2 dyad is one blurred bump at this window size) — the player
+  /// (a F#2+G#2 dyad is one blurred bump at this window size) - the player
   /// is clearly playing the chord; the mic just can't prove every member.
   static const int chordGraceMs = 700;
 
   /// Ignore blind (unverified) detections of the hit note's own harmonic
   /// pitch classes this long after a hit: those are the note's attack
   /// transients. Unrelated classes (a genuine fat-finger a semitone off)
-  /// are NOT suppressed — swallowing real wrong notes corrupts lesson
+  /// are NOT suppressed - swallowing real wrong notes corrupts lesson
   /// stars.
   static const int blindSuppressMs = 250;
 
@@ -184,7 +184,7 @@ class PracticeEngine extends ChangeNotifier {
   }
 
   /// Octave-lenient matching only works if the detector is listening in the
-  /// octave the player actually uses — MIDI songs often sit an octave away
+  /// octave the player actually uses - MIDI songs often sit an octave away
   /// from a 61-key keyboard's comfortable range. So the detector hint
   /// includes each expected pitch's octave neighbours; whichever variant
   /// verifies, [_pitchMatches] maps it back to the song's note. Strict mode
@@ -246,7 +246,7 @@ class PracticeEngine extends ChangeNotifier {
       }
     }
     // Score and grades can't be attributed per note, so a backward jump
-    // resets them outright — a loop lap is practice, not accumulation.
+    // resets them outright - a loop lap is practice, not accumulation.
     // bestStreak survives as "best this session".
     score = 0;
     streak = 0;
@@ -318,7 +318,7 @@ class PracticeEngine extends ChangeNotifier {
 
   /// Advances the beat cursor to [next] and reports the last beat crossed
   /// (its accent), or null if none. Collapsing multiple beats in one frame
-  /// into a single tick is deliberate — a frame is ~16ms, this only happens
+  /// into a single tick is deliberate - a frame is ~16ms, this only happens
   /// on jank, and stacked clicks sound worse than a dropped one.
   bool? _crossBeats(double next) {
     bool? accent;
@@ -335,7 +335,7 @@ class PracticeEngine extends ChangeNotifier {
       listen || mode == PracticeMode.continuous || _cursor >= notes.length;
 
   /// Majority-heard chords complete after [chordGraceMs] of no further
-  /// hits: the unresolvable members count as played (full credit — the
+  /// hits: the unresolvable members count as played (full credit - the
   /// masking is the detector's limitation, not the player's mistake).
   void _completeMaskedChord() {
     if (_chordHitIndices.isEmpty || _lastHitAt == null) return;
@@ -359,7 +359,7 @@ class PracticeEngine extends ChangeNotifier {
 
   /// Skip the notes currently waited on (wait mode): marks them judged with
   /// no credit so the song can continue. The escape hatch for a note the
-  /// player can't play or the mic won't hear — being hard-stuck teaches
+  /// player can't play or the mic won't hear - being hard-stuck teaches
   /// nothing.
   void skipDue() {
     if (mode != PracticeMode.wait) return;
@@ -463,14 +463,14 @@ class PracticeEngine extends ChangeNotifier {
     } else if (heard.verified) {
       // A verified note is one we asked the detector to find (an expected
       // pitch or its octave twin). Unmatched, it's a duplicate or late
-      // arrival — never evidence of a wrong note. Ignore silently.
+      // arrival - never evidence of a wrong note. Ignore silently.
     } else {
       // Blind (unverified) detections right after a hit that sit on the hit
       // note's harmonic pitch classes (unison/octave +0, fifth +7, third
-      // +4 — where partials 2..5 land) are its attack transients; ones
+      // +4 - where partials 2..5 land) are its attack transients; ones
       // matching app-sounded pitches are the speaker. Neither is the
-      // player playing a wrong note. Anything else — e.g. a fat-finger a
-      // semitone off — is real and must flash and count.
+      // player playing a wrong note. Anything else - e.g. a fat-finger a
+      // semitone off - is real and must flash and count.
       final hitClass = _lastHitPitch != null ? _lastHitPitch! % 12 : null;
       final heardClass = heard.pitch % 12;
       final harmonicOfHit = hitClass != null &&
@@ -501,7 +501,7 @@ class PracticeEngine extends ChangeNotifier {
   /// Wait-mode hit bookkeeping with chord-simultaneity feedback: a chord
   /// member landing more than [chordSpreadMs] after the first one counts a
   /// stumble against the chord, but the note is still accepted. Wait mode
-  /// is the learning mode — hard-reverting slow chords locks a beginner
+  /// is the learning mode - hard-reverting slow chords locks a beginner
   /// who can't yet span the chord out of the song entirely.
   void _recordWaitHit(int matched, DateTime at) {
     if (_chordHitIndices.isNotEmpty &&

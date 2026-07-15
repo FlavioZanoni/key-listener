@@ -57,7 +57,7 @@ Future<void> pump([int ms = 30]) =>
 void main() {
   // (path, track picker). null picker = the song-select default (most
   // notes). The named picker exercises the azumanga "Grand Piano" track,
-  // whose first note (G1) sits below a 61-key keyboard — the simulated
+  // whose first note (G1) sits below a 61-key keyboard - the simulated
   // player plays anything below C2 an octave up, like a real learner.
   for (final (path, trackName) in [
     ('test/fixtures/azumanga_op.mid', null),
@@ -94,7 +94,7 @@ void main() {
         engine.tick(1e7); // run to the next freeze point
         final expected = engine.expectedPitches.toList()..sort();
         expect(expected, isNotEmpty,
-            reason: 'step $step: nothing expected — song ended early?');
+            reason: 'step $step: nothing expected - song ended early?');
         final hitsBefore = engine.hits;
 
         // "Play" the expected notes (61-key player: below C2 goes an

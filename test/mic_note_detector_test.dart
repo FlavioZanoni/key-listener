@@ -141,7 +141,7 @@ void main() {
   test('blind YIN reports an expected pitch the harmonic verifier missed',
       () async {
     // A pure sine has one partial, so harmonic verification (present >= 2)
-    // can never confirm it — the blind path must still report it so the
+    // can never confirm it - the blind path must still report it so the
     // engine can accept the note instead of appearing deaf.
     final d = make([tone([60], 0.6, harmonics: 1), silence(0.3)]);
     d.setExpected({60});
@@ -155,7 +155,7 @@ void main() {
       () async {
     // Regression: with the octave-lenient hint {48,60,72}, a held C3's even
     // harmonics fully cover C4's partials and the sub-octave guard is
-    // skipped (48 is expected) — only the rising-edge arm blocks it.
+    // skipped (48 is expected) - only the rising-edge arm blocks it.
     final controller = StreamController<Uint8List>();
     final d = MicNoteDetector(streamFactory: () => controller.stream);
     final events = <DetectedNote>[];
@@ -168,7 +168,7 @@ void main() {
     expect(events.where((e) => e.verified).map((e) => e.pitch), [48]);
 
     // Song advances: C4 due, octave-lenient hint. C3 keeps ringing (same
-    // tone, decayed continuation — no new attack).
+    // tone, decayed continuation - no new attack).
     d.setExpected({48, 60, 72});
     controller.add(tone([48], 0.5, amp: 0.33));
     controller.add(silence(0.2));

@@ -111,7 +111,7 @@ class MicNoteDetector extends NoteInput {
   final Map<int, int> _below = {};
 
   /// Rising-edge gate: a pitch may only emit a note-on if it has been heard
-  /// quiet — or had a fresh attack — since it became expected. Energy that
+  /// quiet - or had a fresh attack - since it became expected. Energy that
   /// was already ringing when the expectation arrived (a previous note's
   /// harmonics, e.g. a held C4 fully covering an expected C5) can never
   /// satisfy it, no matter how well it scores.
@@ -139,8 +139,8 @@ class MicNoteDetector extends NoteInput {
 
   /// FFT-path detection latency: onset to confirmed note-on takes
   /// `_onFrames` confirming hops of `_hopSize` samples, plus roughly half
-  /// the analysis window (the window's centre — where its energy is
-  /// concentrated — lags the true onset by about `_windowSize / 2`
+  /// the analysis window (the window's centre - where its energy is
+  /// concentrated - lags the true onset by about `_windowSize / 2`
   /// samples). ≈70ms at 44.1kHz. [DetectedNote.at] is backdated by this so
   /// downstream hit-timing judges against the estimated physical onset, not
   /// the moment detection finished.
@@ -203,7 +203,7 @@ class MicNoteDetector extends NoteInput {
           sampleRate: sampleRate,
           numChannels: 1,
           // defaultSource routes through speech DSP on many phones, and its
-          // noise suppressor removes sustained tones — i.e. piano notes.
+          // noise suppressor removes sustained tones - i.e. piano notes.
           // voiceRecognition is the universal "give me raw audio" source.
           androidConfig: const AndroidRecordConfig(
               audioSource: AndroidAudioSource.voiceRecognition)));
@@ -318,7 +318,7 @@ class MicNoteDetector extends NoteInput {
 
     // Bins that expected pitches' partials legitimately occupy (±2). The
     // neighbor guard must not count a chord-mate's energy as evidence
-    // against a note — that's what blocked real chords (a played F#2
+    // against a note - that's what blocked real chords (a played F#2
     // "failing to beat" the G2 bins lit by its own chord partner).
     final hotBins = <int>{};
     final binWidth = sampleRate / _windowSize;
@@ -358,7 +358,7 @@ class MicNoteDetector extends NoteInput {
       // Rising-edge arm: quiet since the expectation was set, or a fresh
       // attack (onset + this pitch's own raw energy jumping over its
       // recent level). A pitch with no history yet stays disarmed until
-      // one of those — steady leftover ringing must never arm it.
+      // one of those - steady leftover ringing must never arm it.
       if (!(_armed[pitch] ?? false)) {
         if (score < _onRatio) {
           _armed[pitch] = true;
@@ -384,7 +384,7 @@ class MicNoteDetector extends NoteInput {
       // (pitch - 12 also expected) since the two can't be disambiguated
       // this way.
       // ponytail: this only catches the lower-octave-ALONE case; an octave
-      // played on top of its lower neighbour still slips through — that
+      // played on top of its lower neighbour still slips through - that
       // needs even/odd-harmonic-ratio analysis, not just peak comparison.
       if (isOn && !_expected.contains(pitch - 12)) {
         final f0 = 440 * math.pow(2, (pitch - 69) / 12);
@@ -457,7 +457,7 @@ class MicNoteDetector extends NoteInput {
   /// The expected pitch must out-score its semitone neighbours, compared
   /// only over partials whose FFT bins are genuinely distinct (≥2 bins
   /// apart, so the ±1-bin peak windows don't overlap). At bass pitches a
-  /// semitone is narrower than one bin — a naive full comparison samples
+  /// semitone is narrower than one bin - a naive full comparison samples
   /// the note against itself and blocks low notes from ever verifying.
   bool _beatsNeighbors(
       int pitch, Float64List mags, int present, Set<int> hotBins) {
@@ -488,7 +488,7 @@ class MicNoteDetector extends NoteInput {
         // limit (deepest bass, nothing else expected): demand stronger
         // overall evidence instead.
         // ponytail: below ~C2 an adjacent key sits inside the same FFT
-        // bins for every partial — truly indistinguishable at this window
+        // bins for every partial - truly indistinguishable at this window
         // size; resolving it needs a longer (slower) window for bass.
         if (poisoned == 0 && present < 3) return false;
         continue;
@@ -523,7 +523,7 @@ class MicNoteDetector extends NoteInput {
       List.generate(_partials, (k) => 1 / (k + 1)).reduce((a, b) => a + b);
 
   /// A partial counts as present only when it stands this far above its
-  /// local spectral surroundings — a real harmonic is a peak; smooth
+  /// local spectral surroundings - a real harmonic is a peak; smooth
   /// leakage from other notes is not, whatever the global level.
   static const double _peakProminence = 4.0;
 
@@ -559,7 +559,7 @@ class MicNoteDetector extends NoteInput {
   }
 
   /// Blind YIN over the window tail: wrong-note feedback, the heard-note
-  /// HUD, and — crucially — a fallback path for expected notes the
+  /// HUD, and - crucially - a fallback path for expected notes the
   /// harmonic verifier misses (quiet playing, accompaniment noise, a
   /// threshold calibrated stricter than the player's touch). The engine
   /// treats a blind pitch-class match as a hit, and its post-hit

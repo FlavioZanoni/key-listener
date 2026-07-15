@@ -8,9 +8,9 @@ import 'package:key_listener/midi/midi_loader.dart';
 const int _ticksPerBeat = 480;
 
 /// Builds a minimal format-1 SMF fixture:
-///  - track 0 ("tempo track"): starts at 120 BPM, changes to 60 BPM at
+/// - track 0 ("tempo track"): starts at 120 BPM, changes to 60 BPM at
 ///    tick 960 (2 quarter notes in).
-///  - track 1 ("Piano"): 3 notes.
+/// - track 1 ("Piano"): 3 notes.
 ///      * Note A: pitch 60, tick 0 -> 480 (closed via a velocity-0 NoteOn,
 ///        i.e. the "note-on used as note-off" convention). Entirely within
 ///        the 120 BPM segment: 480 ticks @ 120 BPM = 500 ms.

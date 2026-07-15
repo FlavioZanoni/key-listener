@@ -32,7 +32,7 @@ class _TrainingPageState extends State<TrainingPage> {
       TrainingProgress.nextLessonId(curriculum, _progress);
 
   /// Once every lesson has a star, the highlighted tile is a review pick
-  /// (weakest lesson) rather than a fresh "next" — the badge copy reflects
+  /// (weakest lesson) rather than a fresh "next" - the badge copy reflects
   /// that.
   bool get _isReviewPick => TrainingProgress.allStarred(curriculum, _progress);
 
@@ -72,7 +72,7 @@ class _TrainingPageState extends State<TrainingPage> {
       ),
     );
     // Null = backed out mid-song (no results screen). A finished run always
-    // records stars — continuous lessons legitimately end with misses, and
+    // records stars - continuous lessons legitimately end with misses, and
     // requiring hits == total would block their progression forever.
     if (result == null) return;
 

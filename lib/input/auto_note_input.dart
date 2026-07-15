@@ -7,7 +7,7 @@ import 'midi_note_input.dart';
 import 'note_input.dart';
 
 /// Picks the best available input automatically: a USB MIDI keyboard when
-/// one is plugged in (exact, instant), the microphone otherwise — and hot-
+/// one is plugged in (exact, instant), the microphone otherwise - and hot-
 /// swaps to MIDI if the cable arrives mid-session. No setting to remember.
 class AutoNoteInput extends NoteInput {
   AutoNoteInput({

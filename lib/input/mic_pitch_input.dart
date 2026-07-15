@@ -41,7 +41,7 @@ class MicPitchInput extends NoteInput {
 
   /// Minimum detector confidence to trust a frame's pitch estimate.
   /// Real piano through a phone mic hovers well below synthetic-sine
-  /// confidence, especially as notes decay — 0.85 dropped too many frames
+  /// confidence, especially as notes decay - 0.85 dropped too many frames
   /// and kept resetting the agreeing-frames counter.
   static const double _probabilityThreshold = 0.75;
 

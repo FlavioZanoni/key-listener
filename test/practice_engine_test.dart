@@ -289,7 +289,7 @@ void main() {
     expect(engine.expectedPitches, {60, 64});
 
     // First member long before the second (simulated by backdating the
-    // first onset far into the past): accepted, but it costs a stumble —
+    // first onset far into the past): accepted, but it costs a stumble -
     // never a reset, which would lock out a beginner who can't span the
     // chord yet.
     await input.play(60, onsetAgoMs: 1000);
