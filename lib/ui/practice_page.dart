@@ -78,7 +78,10 @@ class _PracticePageState extends State<PracticePage>
   @override
   void initState() {
     super.initState();
-    _input = AutoNoteInput(micSensitivity: widget.settings.micFactor);
+    _input = AutoNoteInput(
+      micSensitivity: widget.settings.micFactor,
+      midiEnabled: widget.settings.useMidi,
+    );
     // Fixed keyboard sizes fold unreachable practiced notes into range
     // instead of widening the keyboard past its real key count.
     final song = switch (widget.settings.keyboard) {

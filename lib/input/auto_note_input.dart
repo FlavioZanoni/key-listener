@@ -12,6 +12,7 @@ import 'note_input.dart';
 class AutoNoteInput extends NoteInput {
   AutoNoteInput({
     required this.micSensitivity,
+    this.midiEnabled = true,
     Future<bool> Function()? probeForTest,
     Stream<void>? setupChangesForTest,
     NoteInput Function()? midiFactoryForTest,
@@ -22,6 +23,10 @@ class AutoNoteInput extends NoteInput {
         _micFactory = micFactoryForTest;
 
   final double micSensitivity;
+
+  /// False forces the microphone even with a keyboard connected
+  /// (Settings.useMidi off).
+  final bool midiEnabled;
   final Future<bool> Function()? _probe;
   final Stream<void>? _setupChanges;
   final NoteInput Function()? _midiFactory;
@@ -71,9 +76,24 @@ class AutoNoteInput extends NoteInput {
   NoteInput _makeMic() =>
       _micFactory?.call() ?? MicNoteDetector(sensitivity: micSensitivity);
 
+  /// Name of the first connected MIDI keyboard, or null - for status UI
+  /// outside a practice session.
+  static Future<String?> connectedKeyboard() async {
+    try {
+      final devices = await MidiCommand().devices;
+      return devices?.where((d) => d.inputPorts.isNotEmpty).firstOrNull?.name;
+    } catch (_) {
+      return null; // platform channel unavailable (tests, unsupported OS)
+    }
+  }
+
   @override
   Future<void> start() async {
     _stopped = false;
+    if (!midiEnabled) {
+      await _activate(_makeMic());
+      return;
+    }
     await _activate(await _midiKeyboardPresent() ? _makeMidi() : _makeMic());
     final setup = _setupChanges ?? MidiCommand().onMidiSetupChanged;
     _setupSub = setup?.listen((_) async {

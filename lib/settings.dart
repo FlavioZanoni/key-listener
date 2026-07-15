@@ -22,6 +22,7 @@ class Settings {
   bool octaveStrict; // require the exact octave for a hit, not just the key
   bool yamahaNaming; // middle C displayed as C3 (Yamaha) instead of C4
   bool showNoteNames; // note letters on the falling blocks
+  bool useMidi; // use a USB MIDI keyboard when connected (off forces mic)
 
   /// Multiplies the mic detector's thresholds: lower detects more easily
   /// (quiet playing, distant mic), higher is stricter (noisy room).
@@ -32,6 +33,7 @@ class Settings {
     this.octaveStrict = false,
     this.yamahaNaming = false,
     this.showNoteNames = true,
+    this.useMidi = true,
     double micFactor = 1.0,
   }) : micFactor = micFactor.clamp(_micFactorMin, _micFactorMax);
 
@@ -71,6 +73,7 @@ class Settings {
         octaveStrict: raw['octaveStrict'] == true,
         yamahaNaming: raw['yamahaNaming'] == true,
         showNoteNames: raw['showNoteNames'] != false,
+        useMidi: raw['useMidi'] != false,
         micFactor: micFactor,
       );
     } catch (_) {
@@ -84,6 +87,7 @@ class Settings {
       'octaveStrict': octaveStrict,
       'yamahaNaming': yamahaNaming,
       'showNoteNames': showNoteNames,
+      'useMidi': useMidi,
       'micFactor': micFactor,
     }));
   }

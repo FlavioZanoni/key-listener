@@ -49,6 +49,31 @@ void main() {
     expect(mic.started, true);
   });
 
+  test('midiEnabled false forces the mic even with a keyboard present',
+      () async {
+    final midi = FakeInput('midi');
+    final mic = FakeInput('mic');
+    final setup = StreamController<void>();
+
+    final auto = AutoNoteInput(
+      micSensitivity: 1,
+      midiEnabled: false,
+      probeForTest: () async => true,
+      setupChangesForTest: setup.stream,
+      midiFactoryForTest: () => midi,
+      micFactoryForTest: () => mic,
+    );
+    await auto.start();
+    expect(mic.started, true);
+    expect(midi.started, false);
+
+    // A setup change must not swap either: the user turned MIDI off.
+    setup.add(null);
+    await Future<void>.delayed(Duration.zero);
+    expect(midi.started, false);
+    expect(auto.midiActive, false);
+  });
+
   test('hot-swaps mic -> MIDI when the keyboard appears, keeping expected '
       'pitches and the event pipe', () async {
     final midi = FakeInput('midi');

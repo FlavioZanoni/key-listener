@@ -1,10 +1,13 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_midi_command/flutter_midi_command.dart';
 
 import '../engine/practice_engine.dart';
+import '../input/auto_note_input.dart';
 import '../midi/midi_loader.dart';
 import '../models/song.dart';
 import '../recents.dart';
@@ -39,9 +42,23 @@ class _SongSelectPageState extends State<SongSelectPage> {
   final _recentsScroll = ScrollController();
   final _tracksScroll = ScrollController();
 
+  /// Connected USB MIDI keyboard name, null when none. Kept live via
+  /// onMidiSetupChanged so the status chip reacts to plugging the cable.
+  String? _midiName;
+  StreamSubscription<void>? _midiSetupSub;
+
+  /// The keyboard is connected and the user hasn't forced the mic.
+  bool get _midiOn => _midiName != null && _settings.useMidi;
+
   @override
   void initState() {
     super.initState();
+    _refreshMidi();
+    try {
+      _midiSetupSub = MidiCommand()
+          .onMidiSetupChanged
+          ?.listen((_) => _refreshMidi(), onError: (_) {});
+    } catch (_) {} // platform channel unavailable (tests)
     _recents = widget.initialRecents ?? [];
     if (widget.initialRecents == null) {
       Recents.list().then((r) {
@@ -64,9 +81,45 @@ class _SongSelectPageState extends State<SongSelectPage> {
   @override
   void dispose() {
     _openFileChannel.setMethodCallHandler(null);
+    _midiSetupSub?.cancel();
     _recentsScroll.dispose();
     _tracksScroll.dispose();
     super.dispose();
+  }
+
+  Future<void> _refreshMidi() async {
+    final name = await AutoNoteInput.connectedKeyboard();
+    if (mounted) setState(() => _midiName = name);
+  }
+
+  /// Input status chip: which input a session started right now would use.
+  Widget _inputChip() {
+    final midi = _midiOn;
+    return Tooltip(
+      message: midi
+          ? 'Keyboard connected: $_midiName'
+          : _midiName != null
+              ? 'USB MIDI is turned off in Settings'
+              : 'No USB keyboard found - the microphone will listen '
+                  '(connect a USB cable for exact detection)',
+      triggerMode: TooltipTriggerMode.tap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: Colors.white10,
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(midi ? Icons.usb : Icons.mic,
+              size: 16, color: midi ? Colors.cyanAccent : Colors.white38),
+          const SizedBox(width: 6),
+          Text(midi ? 'MIDI' : 'Mic',
+              style: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  color: midi ? Colors.cyanAccent : Colors.white38)),
+        ]),
+      ),
+    );
   }
 
   void _loadFromIntent(dynamic args) {
@@ -219,46 +272,62 @@ class _SongSelectPageState extends State<SongSelectPage> {
                       update(() => _settings.yamahaNaming = s.first),
                 ),
                 const SizedBox(height: 16),
-                const Text(
-                    'A USB MIDI keyboard (USB-TO-HOST port) is used '
-                    'automatically whenever one is connected - exact and '
-                    'instant. The settings below apply to the microphone.',
-                    style: TextStyle(fontSize: 12, color: Colors.white54)),
-                const SizedBox(height: 8),
-                Text('Mic sensitivity (${_settings.micFactor.toStringAsFixed(1)})',
-                    style: const TextStyle(color: Colors.white60)),
-                const SizedBox(height: 4),
-                Row(
-                  children: [
-                    const Text('quiet playing',
-                        style:
-                            TextStyle(fontSize: 11, color: Colors.white38)),
-                    Expanded(
-                      child: Slider(
-                        value: _settings.micFactor,
-                        min: 0.4,
-                        max: 2.5,
-                        divisions: 21,
-                        label: _settings.micFactor.toStringAsFixed(1),
-                        onChanged: (v) =>
-                            update(() => _settings.micFactor = v),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('USB MIDI keyboard'),
+                  subtitle: Text(
+                      _midiName != null
+                          ? 'Connected: $_midiName'
+                          : 'No keyboard detected - connect a USB cable '
+                              '(USB-TO-HOST port) and it is used '
+                              'automatically',
+                      style: const TextStyle(
+                          fontSize: 12, color: Colors.white54)),
+                  value: _midiOn,
+                  // Nothing to turn on without a cable.
+                  onChanged: _midiName == null
+                      ? null
+                      : (v) => update(() => _settings.useMidi = v),
+                ),
+                // Mic settings only matter when the mic will listen.
+                if (!_midiOn) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                      'Mic sensitivity (${_settings.micFactor.toStringAsFixed(1)})',
+                      style: const TextStyle(color: Colors.white60)),
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      const Text('quiet playing',
+                          style:
+                              TextStyle(fontSize: 11, color: Colors.white38)),
+                      Expanded(
+                        child: Slider(
+                          value: _settings.micFactor,
+                          min: 0.4,
+                          max: 2.5,
+                          divisions: 21,
+                          label: _settings.micFactor.toStringAsFixed(1),
+                          onChanged: (v) =>
+                              update(() => _settings.micFactor = v),
+                        ),
                       ),
-                    ),
-                    const Text('stricter (noisy room)',
-                        style:
-                            TextStyle(fontSize: 11, color: Colors.white38)),
-                  ],
-                ),
-                TextButton.icon(
-                  onPressed: () {
-                    Navigator.of(context).pop();
-                    Navigator.of(this.context).push(MaterialPageRoute(
-                      builder: (_) => MicTestPage(settings: _settings),
-                    ));
-                  },
-                  icon: const Icon(Icons.tune),
-                  label: const Text('Calibrate with your piano'),
-                ),
+                      const Text('stricter (noisy room)',
+                          style:
+                              TextStyle(fontSize: 11, color: Colors.white38)),
+                    ],
+                  ),
+                  TextButton.icon(
+                    onPressed: () {
+                      Navigator.of(context).pop();
+                      Navigator.of(this.context).push(MaterialPageRoute(
+                        builder: (_) => MicTestPage(settings: _settings),
+                      ));
+                    },
+                    icon: const Icon(Icons.tune),
+                    label: const Text('Calibrate with your piano'),
+                  ),
+                ],
                 const SizedBox(height: 8),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
@@ -279,16 +348,17 @@ class _SongSelectPageState extends State<SongSelectPage> {
               ],
             )),
             actions: [
-              TextButton.icon(
-                onPressed: () {
-                  Navigator.of(context).pop();
-                  Navigator.of(this.context).push(MaterialPageRoute(
-                    builder: (_) => MicTestPage(settings: _settings),
-                  ));
-                },
-                icon: const Icon(Icons.mic),
-                label: const Text('Mic test'),
-              ),
+              if (!_midiOn)
+                TextButton.icon(
+                  onPressed: () {
+                    Navigator.of(context).pop();
+                    Navigator.of(this.context).push(MaterialPageRoute(
+                      builder: (_) => MicTestPage(settings: _settings),
+                    ));
+                  },
+                  icon: const Icon(Icons.mic),
+                  label: const Text('Mic test'),
+                ),
               TextButton(
                 onPressed: () => Navigator.of(context).pop(),
                 child: const Text('Done'),
@@ -309,14 +379,23 @@ class _SongSelectPageState extends State<SongSelectPage> {
         Row(
           children: [
             Expanded(
-              child: Text(
-                'Key Listener',
-                style: Theme.of(context)
-                    .textTheme
-                    .displaySmall
-                    ?.copyWith(fontWeight: FontWeight.w700),
+              // scaleDown: the input chip shares this row; the title must
+              // shrink rather than wrap (a second line overflows the pane
+              // on landscape phones).
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Key Listener',
+                  style: Theme.of(context)
+                      .textTheme
+                      .displaySmall
+                      ?.copyWith(fontWeight: FontWeight.w700),
+                ),
               ),
             ),
+            _inputChip(),
+            const SizedBox(width: 4),
             IconButton(
               tooltip: 'Settings',
               onPressed: _openSettings,
@@ -372,21 +451,26 @@ class _SongSelectPageState extends State<SongSelectPage> {
           const Text('Recent', style: TextStyle(color: Colors.white60)),
           const SizedBox(height: 4),
           Flexible(
-            child: ListView(
+            child: Scrollbar(
               controller: _recentsScroll,
-              primary: false,
-              shrinkWrap: true,
-              children: [
-                for (final r in _recents)
-                  ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.history, size: 18),
-                    title: Text(r.name,
-                        maxLines: 1, overflow: TextOverflow.ellipsis),
-                    onTap: () => _openRecent(r),
-                  ),
-              ],
+              thumbVisibility: true,
+              child: ListView(
+                controller: _recentsScroll,
+                primary: false,
+                shrinkWrap: true,
+                padding: const EdgeInsets.only(right: 12),
+                children: [
+                  for (final r in _recents)
+                    ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.history, size: 18),
+                      title: Text(r.name,
+                          maxLines: 1, overflow: TextOverflow.ellipsis),
+                      onTap: () => _openRecent(r),
+                    ),
+                ],
+              ),
             ),
           ),
         ],

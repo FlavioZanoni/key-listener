@@ -448,6 +448,18 @@ class PracticeEngine extends ChangeNotifier {
       }
     }
 
+    // Exact input (MIDI) knows which keys are physically held, so a wait-
+    // mode chord completes only when every member is down at the same
+    // time. The mic path can't do this: it has no reliable note-offs.
+    if (matched != null && mode == PracticeMode.wait && input.exact) {
+      final due = _dueIndices;
+      if (due.length > 1) {
+        _waitChordExact(due, matched, heard.at);
+        notifyListeners();
+        return;
+      }
+    }
+
     if (matched != null) {
       if (mode == PracticeMode.wait) {
         _recordWaitHit(matched, heard.at);
@@ -515,6 +527,45 @@ class PracticeEngine extends ChangeNotifier {
       }
     }
     notifyListeners();
+  }
+
+  /// Wait-mode chord over an exact input: nothing is credited until every
+  /// due pitch has a distinct key held for it right now (releasing one
+  /// early means it must be pressed again). Held keys light up on the
+  /// keyboard via [soundingPitches], so partial progress is still visible.
+  void _waitChordExact(List<int> due, int matched, DateTime at) {
+    _chordFirstHitAt ??= at;
+    final held = Set.of(input.sounding);
+    for (final i in due) {
+      int? claimed;
+      for (final p in held) {
+        if (_pitchMatches(notes[i].pitch, p)) {
+          claimed = p;
+          break;
+        }
+      }
+      if (claimed == null) return; // not all keys down yet: keep waiting
+      held.remove(claimed);
+    }
+
+    // Same slow-chord bookkeeping as the mic path: accepted, one stumble.
+    if (at.difference(_chordFirstHitAt!).inMilliseconds > chordSpreadMs) {
+      final rootPitch = notes[due.first].pitch;
+      struggles[rootPitch] = (struggles[rootPitch] ?? 0) + 1;
+    }
+    for (final i in due) {
+      noteStates[i] = NoteState.hit;
+      hits++;
+      _pressedUntil[notes[i].pitch] = positionMs + flashMs;
+    }
+    streak += due.length;
+    if (streak > bestStreak) bestStreak = streak;
+    _lastHitAt = DateTime.now();
+    _lastHitPitch = notes[matched].pitch;
+    _chordFirstHitAt = null;
+    _chordHitIndices.clear();
+    _advanceCursor();
+    _pushExpected();
   }
 
   /// Wait-mode hit bookkeeping with chord-simultaneity feedback: a chord

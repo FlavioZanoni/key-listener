@@ -15,6 +15,12 @@ class FakeInput extends NoteInput {
   @override
   final bool exact;
 
+  /// Keys currently held (exact inputs report these live).
+  Set<int> held = {};
+
+  @override
+  Set<int> get sounding => held;
+
   @override
   void setExpected(Set<int> pitches) => lastExpected = pitches;
 
@@ -364,8 +370,12 @@ void main() {
     );
     await engine.start();
     engine.tick(10000); // frozen at the chord
+
+    // One key down: nothing is credited until the whole chord is held.
+    input.held = {60};
     await input.play(60, verified: true);
-    expect(engine.hits, 1);
+    expect(engine.hits, 0);
+    expect(engine.expectedPitches, {60, 64});
 
     // Well past chordGraceMs: with the mic this would complete the chord
     // (masked-chord grace), but MIDI hears every key - the missing member
@@ -373,11 +383,17 @@ void main() {
     await Future<void>.delayed(
         const Duration(milliseconds: PracticeEngine.chordGraceMs + 200));
     engine.tick(30);
-    expect(engine.hits, 1);
+    expect(engine.hits, 0);
     expect(engine.finished, false);
-    expect(engine.expectedPitches, contains(64));
 
+    // Released the first key before pressing the second: still no credit.
+    input.held = {64};
     await input.play(64, verified: true);
+    expect(engine.hits, 0);
+
+    // Both keys physically down together: the chord completes.
+    input.held = {60, 64};
+    await input.play(60, verified: true);
     expect(engine.hits, 2);
     engine.tick(10000);
     expect(engine.finished, true);
