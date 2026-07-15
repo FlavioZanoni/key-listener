@@ -64,4 +64,44 @@ class Song {
 
   List<NoteEvent> notesOfTrack(int track) =>
       notes.where((n) => n.track == track).toList();
+
+  /// Copy of this song with [track]'s notes octave-shifted into [lo]..[hi]
+  /// (MIDI pitches, inclusive). Fixed keyboard sizes use this so the rendered
+  /// keyboard stays its real size and no practiced note lands off-keyboard —
+  /// a note the player's instrument can't reach is moved to the octave where
+  /// they'd actually play it. Other tracks (audio-only accompaniment) are
+  /// left untouched.
+  Song foldTrackIntoRange(int track, int lo, int hi) {
+    return Song(
+      title: title,
+      tracks: tracks,
+      beats: beats,
+      notes: [
+        for (final n in notes)
+          if (n.track != track || (n.pitch >= lo && n.pitch <= hi))
+            n
+          else
+            NoteEvent(
+              pitch: _foldPitch(n.pitch, lo, hi),
+              startMs: n.startMs,
+              durationMs: n.durationMs,
+              track: n.track,
+              velocity: n.velocity,
+            ),
+      ],
+    );
+  }
+
+  // ponytail: assumes hi - lo >= 11 (an octave) — true for every keyboard
+  // size; a narrower range would need clamping instead.
+  static int _foldPitch(int pitch, int lo, int hi) {
+    var p = pitch;
+    while (p < lo) {
+      p += 12;
+    }
+    while (p > hi) {
+      p -= 12;
+    }
+    return p;
+  }
 }

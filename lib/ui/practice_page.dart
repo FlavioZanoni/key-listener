@@ -79,8 +79,15 @@ class _PracticePageState extends State<PracticePage>
   void initState() {
     super.initState();
     _input = AutoNoteInput(micSensitivity: widget.settings.micFactor);
+    // Fixed keyboard sizes fold unreachable practiced notes into range
+    // instead of widening the keyboard past its real key count.
+    final song = switch (widget.settings.keyboard) {
+      KeyboardSize.auto => widget.song,
+      KeyboardSize.k61 => widget.song.foldTrackIntoRange(widget.track, 36, 96),
+      KeyboardSize.k88 => widget.song.foldTrackIntoRange(widget.track, 21, 108),
+    };
     _engine = PracticeEngine(
-      song: widget.song,
+      song: song,
       track: widget.track,
       mode: widget.mode,
       input: _input,
@@ -237,12 +244,12 @@ class _PracticePageState extends State<PracticePage>
     switch (widget.settings.keyboard) {
       case KeyboardSize.auto:
         return (min, max);
-      // Fixed sizes still widen if the song exceeds them, so no note is
-      // ever off-keyboard.
+      // Fixed sizes are exact: the practiced track was folded into range at
+      // load, so nothing lands off-keyboard.
       case KeyboardSize.k61: // C2..C7
-        return (min < 36 ? min : 36, max > 96 ? max : 96);
+        return (36, 96);
       case KeyboardSize.k88: // A0..C8
-        return (min < 21 ? min : 21, max > 108 ? max : 108);
+        return (21, 108);
     }
   }
 
@@ -368,6 +375,19 @@ class _PracticePageState extends State<PracticePage>
     );
   }
 
+  /// Brief confirmation of what a HUD toggle just did — the icons alone
+  /// aren't self-explanatory for new users.
+  void _toast(String message) {
+    ScaffoldMessenger.of(context)
+      ..removeCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(message, textAlign: TextAlign.center),
+        duration: const Duration(milliseconds: 1500),
+        behavior: SnackBarBehavior.floating,
+        width: 320,
+      ));
+  }
+
   Widget _hud(BuildContext context) {
     return SafeArea(
       child: Padding(
@@ -393,8 +413,12 @@ class _PracticePageState extends State<PracticePage>
             if (_engine.hasBeats)
               IconButton(
                 tooltip: 'Metronome',
-                onPressed: () =>
-                    setState(() => _engine.metronomeOn = !_engine.metronomeOn),
+                onPressed: () {
+                  setState(() => _engine.metronomeOn = !_engine.metronomeOn);
+                  _toast(_engine.metronomeOn
+                      ? 'Metronome on'
+                      : 'Metronome off');
+                },
                 icon: Icon(Icons.timer_outlined,
                     color: _engine.metronomeOn
                         ? Colors.cyanAccent
@@ -402,9 +426,14 @@ class _PracticePageState extends State<PracticePage>
               ),
             IconButton(
               tooltip: 'Listen (the app plays the song)',
-              onPressed: () => setState(() {
-                _engine.setListen(!_engine.listen);
-              }),
+              onPressed: () {
+                setState(() {
+                  _engine.setListen(!_engine.listen);
+                });
+                _toast(_engine.listen
+                    ? 'Listen mode — the app plays the song'
+                    : 'Your turn — restarting from the top');
+              },
               icon: Icon(Icons.headphones,
                   color:
                       _engine.listen ? Colors.cyanAccent : Colors.white30),
@@ -412,7 +441,12 @@ class _PracticePageState extends State<PracticePage>
             if (_otherNotes.isNotEmpty)
               IconButton(
                 tooltip: 'Play the other instruments',
-                onPressed: () => setState(() => _accompany = !_accompany),
+                onPressed: () {
+                  setState(() => _accompany = !_accompany);
+                  _toast(_accompany
+                      ? 'Other instruments on'
+                      : 'Other instruments off');
+                },
                 icon: Icon(Icons.piano,
                     color: _accompany ? Colors.cyanAccent : Colors.white30),
               ),
@@ -422,7 +456,14 @@ class _PracticePageState extends State<PracticePage>
                   : _engine.loopStartMs != null
                       ? 'Set loop end (B)'
                       : 'Set loop start (A)',
-              onPressed: () => setState(_engine.toggleLoopPoint),
+              onPressed: () {
+                setState(_engine.toggleLoopPoint);
+                _toast(_engine.loopEndMs != null
+                    ? 'Loop set — this section repeats'
+                    : _engine.loopStartMs != null
+                        ? 'Loop start set — press again at the end'
+                        : 'Loop cleared');
+              },
               icon: Icon(Icons.repeat,
                   color: _engine.loopEndMs != null
                       ? Colors.cyanAccent
@@ -431,13 +472,16 @@ class _PracticePageState extends State<PracticePage>
                           : Colors.white30),
             ),
             TextButton(
-              onPressed: () => setState(() {
-                _engine.speed = switch (_engine.speed) {
-                  1.0 => 0.5,
-                  0.5 => 0.75,
-                  _ => 1.0,
-                };
-              }),
+              onPressed: () {
+                setState(() {
+                  _engine.speed = switch (_engine.speed) {
+                    1.0 => 0.5,
+                    0.5 => 0.75,
+                    _ => 1.0,
+                  };
+                });
+                _toast('Speed ${(_engine.speed * 100).round()}%');
+              },
               child: Text(
                 '${(_engine.speed * 100).round()}%',
                 style: TextStyle(
