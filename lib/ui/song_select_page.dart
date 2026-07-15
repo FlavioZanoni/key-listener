@@ -87,9 +87,23 @@ class _SongSelectPageState extends State<SongSelectPage> {
     super.dispose();
   }
 
+  /// Rebuilds the settings dialog (when open) on MIDI setup changes, since
+  /// it lives on its own route and the page's setState can't reach it.
+  VoidCallback? _midiChanged;
+
   Future<void> _refreshMidi() async {
     final name = await AutoNoteInput.connectedKeyboard();
-    if (mounted) setState(() => _midiName = name);
+    if (!mounted) return;
+    setState(() {
+      // Plugging the cable in expresses intent: flip the switch back on
+      // even if MIDI was previously turned off.
+      if (name != null && _midiName == null && !_settings.useMidi) {
+        _settings.useMidi = true;
+        _settings.save();
+      }
+      _midiName = name;
+    });
+    _midiChanged?.call();
   }
 
   /// Input status chip: which input a session started right now would use.
@@ -229,6 +243,10 @@ class _SongSelectPageState extends State<SongSelectPage> {
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) {
+          // Live-update the dialog when a keyboard is plugged in while it
+          // is open (the switch flips on by itself).
+          _midiChanged = () => setDialogState(() {});
+
           void update(void Function() change) {
             setDialogState(change);
             setState(() {});
@@ -368,6 +386,7 @@ class _SongSelectPageState extends State<SongSelectPage> {
         },
       ),
     );
+    _midiChanged = null; // dialog closed: nothing left to live-update
   }
 
   /// Branding, load actions, and the recents list.
