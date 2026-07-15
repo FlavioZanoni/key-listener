@@ -38,6 +38,9 @@ class MidiNoteInput extends NoteInput {
   Set<int> get sounding => Set.unmodifiable(_sounding);
 
   @override
+  bool get exact => true;
+
+  @override
   Future<void> start() async {
     final test = _dataForTest;
     if (test != null) {

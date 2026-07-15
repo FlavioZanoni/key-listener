@@ -65,7 +65,10 @@ class FallingNotesView extends StatelessWidget {
           size: size,
           painter: _FallingNotesPainter(
             notes: notes,
-            noteStates: noteStates,
+            // Copied: the engine mutates this list in place, and
+            // shouldRepaint comparing a list against itself never fires -
+            // with a frozen clock (wait mode) hits would paint stale.
+            noteStates: List.of(noteStates),
             positionMs: positionMs,
             layout: layout,
             lookAheadMs: lookAheadMs,
@@ -225,7 +228,11 @@ class _FallingNotesPainter extends CustomPainter {
       ..color = colors.$1.withValues(alpha: 0.8);
     canvas.drawRRect(rrect, borderPaint);
 
-    if (showNoteNames) _drawNoteName(canvas, note.pitch, rect);
+    // Upcoming blocks only: judged blocks are faint, and a bright letter
+    // outliving its block reads as text floating on the background.
+    if (showNoteNames && state == NoteState.upcoming) {
+      _drawNoteName(canvas, note.pitch, rect);
+    }
   }
 
   /// Note letter near the bottom of the block (the end that hits the keys),

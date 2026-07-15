@@ -286,7 +286,9 @@ class PracticeEngine extends ChangeNotifier {
         if (notes[i].startMs <= next) next = notes[i].startMs.toDouble();
         break;
       }
-      _completeMaskedChord();
+      // Masked-chord grace papers over the mic's FFT resolution limit; an
+      // exact input (MIDI) hears every key, so every key must be pressed.
+      if (!input.exact) _completeMaskedChord();
     } else {
       // Continuous: judge notes as missed once they're past the hit window
       // plus a grace for mic detection latency (a late-arriving event may

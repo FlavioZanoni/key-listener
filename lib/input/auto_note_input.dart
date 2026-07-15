@@ -53,6 +53,9 @@ class AutoNoteInput extends NoteInput {
   Set<int> get sounding => _active?.sounding ?? const {};
 
   @override
+  bool get exact => _active?.exact ?? false;
+
+  @override
   void setExpected(Set<int> pitches) {
     _lastExpected = pitches;
     _active?.setExpected(pitches);

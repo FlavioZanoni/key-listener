@@ -31,4 +31,10 @@ abstract class NoteInput {
 
   /// Pitches currently sounding (sustain), when the input can tell.
   Set<int> get sounding => const {};
+
+  /// True when this input reports exact, complete note events (MIDI cable).
+  /// Detection leniencies that paper over mic limitations (masked-chord
+  /// completion) must not run on an exact input: they would credit notes
+  /// the player never pressed.
+  bool get exact => false;
 }

@@ -120,10 +120,17 @@ class _PracticePageState extends State<PracticePage>
 
   double _prevPosMs = double.negativeInfinity;
   DateTime _posChangedAt = DateTime.now();
+  bool _wasMidi = false;
 
   void _onTick(Duration elapsed) {
     final delta = (elapsed - _lastElapsed).inMicroseconds / 1000.0;
     _lastElapsed = elapsed;
+    if (_input.midiActive != _wasMidi) {
+      _wasMidi = _input.midiActive;
+      _toast(_wasMidi
+          ? 'MIDI keyboard connected: ${_input.midiDeviceName ?? 'USB MIDI'}'
+          : 'MIDI keyboard disconnected - using the microphone');
+    }
     _engine.tick(delta);
     if (_engine.positionMs != _prevPosMs) {
       _prevPosMs = _engine.positionMs;
@@ -493,6 +500,8 @@ class _PracticePageState extends State<PracticePage>
               ),
             ),
             const Spacer(),
+            _inputChip(),
+            const SizedBox(width: 8),
             if (widget.mode == PracticeMode.continuous) ...[
               if (_gradeFlash() case final flash?) ...[
                 flash,
@@ -656,6 +665,35 @@ class _PracticePageState extends State<PracticePage>
     };
     return Text(label,
         style: TextStyle(fontWeight: FontWeight.w700, color: color));
+  }
+
+  /// Always-visible input status: MIDI (cyan) when the USB keyboard is
+  /// connected, Mic (grey) otherwise - so you know the cable works without
+  /// having to play something first. Tap for the device name.
+  Widget _inputChip() {
+    final midi = _input.midiActive;
+    return Tooltip(
+      message: midi
+          ? 'Keyboard connected: ${_input.midiDeviceName ?? 'USB MIDI'}'
+          : 'No USB keyboard found - listening through the microphone',
+      triggerMode: TooltipTriggerMode.tap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: Colors.white10,
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Row(children: [
+          Icon(midi ? Icons.usb : Icons.mic,
+              size: 16, color: midi ? Colors.cyanAccent : Colors.white38),
+          const SizedBox(width: 6),
+          Text(midi ? 'MIDI' : 'Mic',
+              style: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  color: midi ? Colors.cyanAccent : Colors.white38)),
+        ]),
+      ),
+    );
   }
 
   Widget _chip(String text, IconData icon) {

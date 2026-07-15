@@ -7,8 +7,13 @@ import 'package:key_listener/models/song.dart';
 import 'package:key_listener/ui/falling_notes_view.dart' show NoteState;
 
 class FakeInput extends NoteInput {
+  FakeInput({this.exact = false});
+
   final _controller = StreamController<DetectedNote>.broadcast();
   Set<int> lastExpected = const {};
+
+  @override
+  final bool exact;
 
   @override
   void setExpected(Set<int> pitches) => lastExpected = pitches;
@@ -314,6 +319,44 @@ void main() {
     await input2.play(64);
     expect(engine2.hits, 2);
     expect(engine2.struggles, isEmpty);
+  });
+
+  test('exact input (MIDI) never auto-completes a partially played chord',
+      () async {
+    final chordSong = Song(
+      title: 'chord',
+      tracks: const [SongTrack(index: 0, name: 't', noteCount: 2)],
+      notes: const [
+        NoteEvent(pitch: 60, startMs: 1000, durationMs: 400, track: 0),
+        NoteEvent(pitch: 64, startMs: 1000, durationMs: 400, track: 0),
+      ],
+    );
+    final input = FakeInput(exact: true);
+    final engine = PracticeEngine(
+      song: chordSong,
+      track: 0,
+      mode: PracticeMode.wait,
+      input: input,
+    );
+    await engine.start();
+    engine.tick(10000); // frozen at the chord
+    await input.play(60, verified: true);
+    expect(engine.hits, 1);
+
+    // Well past chordGraceMs: with the mic this would complete the chord
+    // (masked-chord grace), but MIDI hears every key - the missing member
+    // must actually be pressed.
+    await Future<void>.delayed(
+        const Duration(milliseconds: PracticeEngine.chordGraceMs + 200));
+    engine.tick(30);
+    expect(engine.hits, 1);
+    expect(engine.finished, false);
+    expect(engine.expectedPitches, contains(64));
+
+    await input.play(64, verified: true);
+    expect(engine.hits, 2);
+    engine.tick(10000);
+    expect(engine.finished, true);
   });
 
   test('blind detections right after a hit do not count as wrong notes',
