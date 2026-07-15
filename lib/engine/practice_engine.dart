@@ -235,6 +235,23 @@ class PracticeEngine extends ChangeNotifier {
     return false;
   }
 
+  /// Loop an explicit [startMs]..[endMs] section (the visual section
+  /// picker), jumping the playhead a moment before the section so it
+  /// doesn't start mid-shuffle.
+  void setLoop(double startMs, double endMs) {
+    loopStartMs = startMs;
+    loopEndMs = endMs;
+    _jumpTo(startMs - 1000 < 0 ? -leadInMs.toDouble() : startMs - 1000);
+    _pushExpected();
+    notifyListeners();
+  }
+
+  void clearLoop() {
+    loopStartMs = null;
+    loopEndMs = null;
+    notifyListeners();
+  }
+
   void _jumpTo(double targetMs) {
     positionMs = targetMs;
     for (var i = 0; i < notes.length; i++) {

@@ -382,6 +382,43 @@ class _PracticePageState extends State<PracticePage>
     );
   }
 
+  /// Flowkey-style section practice: a sheet with a piano-roll overview of
+  /// the practiced track and a range selector; the chosen section loops
+  /// until cleared.
+  Future<void> _openSectionPicker() async {
+    final durationMs = _engine.notes.isEmpty
+        ? 0.0
+        : _engine.notes.last.endMs.toDouble();
+    if (durationMs <= 0) return;
+    final result = await showModalBottomSheet<(double, double)>(
+      context: context,
+      backgroundColor: const Color(0xFF16203A),
+      isScrollControlled: true,
+      builder: (context) => _SectionPicker(
+        notes: _engine.notes,
+        durationMs: durationMs,
+        initial: _engine.loopEndMs != null
+            ? RangeValues(_engine.loopStartMs!, _engine.loopEndMs!)
+            : RangeValues(0, durationMs),
+        hasLoop: _engine.loopEndMs != null,
+      ),
+    );
+    if (result == null || !mounted) return;
+    final (a, b) = result;
+    if (a < 0) {
+      setState(_engine.clearLoop);
+      _toast('Loop cleared - playing the whole song');
+    } else {
+      setState(() => _engine.setLoop(a, b));
+      _toast('Practicing ${_mmss(a)} to ${_mmss(b)} on repeat');
+    }
+  }
+
+  static String _mmss(double ms) {
+    final s = (ms / 1000).round();
+    return '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
+  }
+
   /// Brief confirmation of what a HUD toggle just did - the icons alone
   /// aren't self-explanatory for new users.
   void _toast(String message) {
@@ -458,25 +495,12 @@ class _PracticePageState extends State<PracticePage>
                     color: _accompany ? Colors.cyanAccent : Colors.white30),
               ),
             IconButton(
-              tooltip: _engine.loopEndMs != null
-                  ? 'Clear loop'
-                  : _engine.loopStartMs != null
-                      ? 'Set loop end (B)'
-                      : 'Set loop start (A)',
-              onPressed: () {
-                setState(_engine.toggleLoopPoint);
-                _toast(_engine.loopEndMs != null
-                    ? 'Loop set - this section repeats'
-                    : _engine.loopStartMs != null
-                        ? 'Loop start set - press again at the end'
-                        : 'Loop cleared');
-              },
+              tooltip: 'Practice a section on repeat',
+              onPressed: _openSectionPicker,
               icon: Icon(Icons.repeat,
                   color: _engine.loopEndMs != null
                       ? Colors.cyanAccent
-                      : _engine.loopStartMs != null
-                          ? Colors.amberAccent
-                          : Colors.white30),
+                      : Colors.white30),
             ),
             TextButton(
               onPressed: () {
@@ -811,4 +835,170 @@ class _PracticePageState extends State<PracticePage>
       ),
     );
   }
+}
+
+/// Bottom sheet for picking a song section to loop: a piano-roll overview
+/// of the practiced track with a range slider underneath. Pops with the
+/// chosen (startMs, endMs), with (-1, -1) meaning "clear the loop", or
+/// null on cancel.
+class _SectionPicker extends StatefulWidget {
+  final List<NoteEvent> notes;
+  final double durationMs;
+  final RangeValues initial;
+  final bool hasLoop;
+
+  const _SectionPicker({
+    required this.notes,
+    required this.durationMs,
+    required this.initial,
+    required this.hasLoop,
+  });
+
+  @override
+  State<_SectionPicker> createState() => _SectionPickerState();
+}
+
+class _SectionPickerState extends State<_SectionPicker> {
+  static const double _minSectionMs = 2000;
+
+  late RangeValues _range = widget.initial;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 10),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Practice a section on repeat',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 2),
+            const Text(
+              'Drag the handles around the part you want to learn',
+              style: TextStyle(fontSize: 12, color: Colors.white54),
+            ),
+            const SizedBox(height: 10),
+            SizedBox(
+              height: 90,
+              width: double.infinity,
+              child: CustomPaint(
+                painter: _MiniRollPainter(
+                  notes: widget.notes,
+                  durationMs: widget.durationMs,
+                  range: _range,
+                ),
+              ),
+            ),
+            RangeSlider(
+              values: _range,
+              min: 0,
+              max: widget.durationMs,
+              activeColor: Colors.cyanAccent,
+              labels: RangeLabels(_PracticePageState._mmss(_range.start),
+                  _PracticePageState._mmss(_range.end)),
+              onChanged: (v) => setState(() {
+                if (v.end - v.start >= _minSectionMs) _range = v;
+              }),
+            ),
+            Row(
+              children: [
+                if (widget.hasLoop)
+                  TextButton(
+                    onPressed: () =>
+                        Navigator.of(context).pop((-1.0, -1.0)),
+                    child: const Text('Remove loop'),
+                  ),
+                const Spacer(),
+                Text(
+                  '${_PracticePageState._mmss(_range.start)} to '
+                  '${_PracticePageState._mmss(_range.end)}',
+                  style:
+                      const TextStyle(fontSize: 12, color: Colors.white54),
+                ),
+                const SizedBox(width: 16),
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('Cancel'),
+                ),
+                const SizedBox(width: 8),
+                FilledButton(
+                  onPressed: () => Navigator.of(context)
+                      .pop((_range.start, _range.end)),
+                  child: const Text('Loop this part'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Whole-song piano roll of the practiced track: time left to right, pitch
+/// bottom to top, with everything outside the selected range dimmed.
+class _MiniRollPainter extends CustomPainter {
+  final List<NoteEvent> notes;
+  final double durationMs;
+  final RangeValues range;
+
+  _MiniRollPainter({
+    required this.notes,
+    required this.durationMs,
+    required this.range,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (durationMs <= 0 || notes.isEmpty) return;
+
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(6)),
+      Paint()..color = const Color(0xFF0B1020),
+    );
+
+    var minPitch = 127, maxPitch = 0;
+    for (final n in notes) {
+      if (n.pitch < minPitch) minPitch = n.pitch;
+      if (n.pitch > maxPitch) maxPitch = n.pitch;
+    }
+    final span = (maxPitch - minPitch + 1).clamp(12, 128);
+    final rowH = size.height / span;
+    final pxPerMs = size.width / durationMs;
+
+    final notePaint = Paint()..color = Colors.cyanAccent;
+    for (final n in notes) {
+      canvas.drawRect(
+        Rect.fromLTWH(
+          n.startMs * pxPerMs,
+          size.height - (n.pitch - minPitch + 1) * rowH,
+          (n.durationMs * pxPerMs).clamp(1.5, size.width),
+          rowH.clamp(1.5, 6.0),
+        ),
+        notePaint,
+      );
+    }
+
+    // Dim everything outside the selection, then edge lines on it.
+    final dim = Paint()..color = Colors.black.withValues(alpha: 0.65);
+    final startX = range.start * pxPerMs;
+    final endX = range.end * pxPerMs;
+    canvas.drawRect(Rect.fromLTRB(0, 0, startX, size.height), dim);
+    canvas.drawRect(Rect.fromLTRB(endX, 0, size.width, size.height), dim);
+    final edge = Paint()
+      ..color = Colors.cyanAccent
+      ..strokeWidth = 2;
+    canvas.drawLine(Offset(startX, 0), Offset(startX, size.height), edge);
+    canvas.drawLine(Offset(endX, 0), Offset(endX, size.height), edge);
+  }
+
+  @override
+  bool shouldRepaint(covariant _MiniRollPainter old) =>
+      old.range != range ||
+      old.durationMs != durationMs ||
+      !identical(old.notes, notes);
 }

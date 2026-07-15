@@ -321,6 +321,30 @@ void main() {
     expect(engine2.struggles, isEmpty);
   });
 
+  test('setLoop jumps just before the section and wraps at its end',
+      () async {
+    final input = FakeInput();
+    final engine = PracticeEngine(
+      song: twoNoteSong(),
+      track: 0,
+      mode: PracticeMode.continuous,
+      input: input,
+    );
+    await engine.start();
+    engine.tick(2500); // consume the lead-in
+
+    engine.setLoop(1800, 2500);
+    expect(engine.positionMs, 800); // 1s pre-roll
+    expect(engine.loopStartMs, 1800);
+
+    engine.tick(2000); // past the loop end: wraps back
+    expect(engine.positionMs, lessThan(2500));
+
+    engine.clearLoop();
+    expect(engine.loopStartMs, isNull);
+    expect(engine.loopEndMs, isNull);
+  });
+
   test('exact input (MIDI) never auto-completes a partially played chord',
       () async {
     final chordSong = Song(
