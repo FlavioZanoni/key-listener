@@ -215,26 +215,6 @@ class PracticeEngine extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Sets the loop points: first call marks A at the playhead, second marks
-  /// B and starts looping, third clears. Returns the new loop state.
-  bool toggleLoopPoint() {
-    if (loopStartMs == null) {
-      loopStartMs = positionMs;
-      return false;
-    }
-    if (loopEndMs == null) {
-      if (positionMs < loopStartMs! + 1000) {
-        loopStartMs = null; // too short to loop: treat as a mis-tap, clear
-        return false;
-      }
-      loopEndMs = positionMs;
-      return true;
-    }
-    loopStartMs = null;
-    loopEndMs = null;
-    return false;
-  }
-
   /// Loop an explicit [startMs]..[endMs] section (the visual section
   /// picker), jumping the playhead a moment before the section so it
   /// doesn't start mid-shuffle.

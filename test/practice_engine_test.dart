@@ -109,22 +109,19 @@ void main() {
     engine.speed = 1.0;
 
     // Loop from 500 to 1500: note 0 (at 1000) replays, note 1 (2000) never.
-    engine.tick(2500); // -> 500
-    expect(engine.toggleLoopPoint(), false); // A at 500
-    engine.tick(1000); // -> 1500
-    expect(engine.toggleLoopPoint(), true); // B at 1500, loop active
+    // An early section's 1s pre-roll clamps back to the lead-in.
+    engine.setLoop(500, 1500);
+    expect(engine.positionMs, -2500);
+    engine.tick(2500 + 950); // -> 950, inside hit window of note 0
+    await input.play(60);
+    expect(engine.noteStates[0], NoteState.hit);
 
     engine.tick(600); // crosses B -> jumps back to A
     expect(engine.positionMs, 500);
     expect(engine.noteStates[0], NoteState.upcoming); // reset for the replay
-
-    await input.play(60); // miss window? position 500, note at 1000 -> no
-    engine.tick(450); // -> 950, inside hit window of note 0
-    await input.play(60);
-    expect(engine.noteStates[0], NoteState.hit);
     expect(engine.finished, false); // loop never lets the song end
 
-    engine.toggleLoopPoint(); // clear
+    engine.clearLoop();
     expect(engine.loopStartMs, isNull);
   });
 
@@ -220,13 +217,10 @@ void main() {
     );
     await engine.start();
 
-    engine.tick(2500 + 500); // -> 500
-    engine.toggleLoopPoint(); // A at 500
-    engine.tick(500); // -> 1000, on note 0
+    engine.setLoop(500, 1500); // early section: pre-roll clamps to lead-in
+    engine.tick(2500 + 1000); // -> 1000, on note 0
     await input.play(60);
     expect(engine.hits, 1);
-    engine.tick(500); // -> 1500
-    engine.toggleLoopPoint(); // B at 1500
 
     for (var lap = 0; lap < 3; lap++) {
       engine.tick(600); // crosses B, jumps to A: note 0 hit un-counted

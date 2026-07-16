@@ -46,7 +46,10 @@ const _calibrationStrikeCount = 3;
 const _calibrationTargetRatio = 3.0 * 2.2;
 
 class _MicTestPageState extends State<MicTestPage> {
-  late MicNoteDetector _detector;
+  // Replaced by _restartDetector before it ever listens; stop() on the
+  // never-started placeholder is a no-op.
+  late MicNoteDetector _detector =
+      MicNoteDetector(sensitivity: widget.settings.micFactor);
   StreamSubscription<DetectedNote>? _sub;
   Timer? _refresh;
   int _target = 60;
@@ -67,22 +70,8 @@ class _MicTestPageState extends State<MicTestPage> {
   @override
   void initState() {
     super.initState();
-    _startDetector();
-  }
-
-  void _startDetector() {
-    _detector = MicNoteDetector(sensitivity: widget.settings.micFactor);
-    _detector.setExpected({_target});
-    _sub = _detector.notes.listen((n) {
-      _lastEvent = n.verified
-          ? 'Verified ${widget.settings.noteName(n.pitch)} ✓'
-          : 'Heard ${widget.settings.noteName(n.pitch)}';
-      _lastEventColor = n.verified ? Colors.greenAccent : Colors.amberAccent;
-    });
-    _detector
-        .start()
-        .catchError((e) => setState(() => _error = e.toString()));
-    _refresh ??= Timer.periodic(
+    _restartDetector(expected: {_target});
+    _refresh = Timer.periodic(
         const Duration(milliseconds: 100), (_) => setState(() {}));
   }
 

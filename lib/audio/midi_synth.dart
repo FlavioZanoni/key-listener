@@ -39,6 +39,20 @@ class MidiSynth {
         channel: channel, key: key, velocity: velocity.clamp(1, 127), sfId: sf);
   }
 
+  bool _drumsReady = false;
+
+  /// One-shot GM percussion hit (channel 9, bank 128) - metronome clicks.
+  /// Drum samples self-terminate, so there is no matching noteOff.
+  Future<void> percussion(int key, {int velocity = 110}) async {
+    final sf = await _sfId();
+    if (!_drumsReady) {
+      _drumsReady = true;
+      await _midi.selectInstrument(
+          sfId: sf, channel: 9, bank: 128, program: 0);
+    }
+    await _midi.playNote(channel: 9, key: key, velocity: velocity, sfId: sf);
+  }
+
   Future<void> noteOff(int program, int key) async {
     final channel = _programChannel[program];
     if (channel == null || _sfIdFuture == null) return;

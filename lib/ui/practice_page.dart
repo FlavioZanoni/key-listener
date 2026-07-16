@@ -1,4 +1,3 @@
-import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
@@ -48,8 +47,6 @@ class _PracticePageState extends State<PracticePage>
   late final PracticeEngine _engine;
   late final Ticker _ticker;
   Duration _lastElapsed = Duration.zero;
-  AudioPool? _click;
-  AudioPool? _clickAccent;
 
   /// Sounding notes we started: (endMs, program, pitch), released when the
   /// clock passes their end (or on rewind/dispose).
@@ -100,25 +97,12 @@ class _PracticePageState extends State<PracticePage>
       for (final n in widget.song.notes)
         if (n.track != widget.track) n
     ];
-    _engine.onBeat = (accent) => (accent ? _clickAccent : _click)?.start();
-    _initMetronomeSounds();
+    // Metronome: GM woodblock through the already-loaded soundfont
+    // (high on the bar's first beat, low otherwise).
+    _engine.onBeat = (accent) => MidiSynth.instance
+        .percussion(accent ? 76 : 77, velocity: accent ? 127 : 100);
     _ticker = createTicker(_onTick)..start();
     _engine.start();
-  }
-
-  Future<void> _initMetronomeSounds() async {
-    final click =
-        await AudioPool.createFromAsset(path: 'audio/click.wav', maxPlayers: 2);
-    final accent = await AudioPool.createFromAsset(
-        path: 'audio/click_accent.wav', maxPlayers: 2);
-    if (!mounted) {
-      // Page was closed before the assets finished decoding.
-      click.dispose();
-      accent.dispose();
-      return;
-    }
-    _click = click;
-    _clickAccent = accent;
   }
 
   double _prevPosMs = double.negativeInfinity;
@@ -237,8 +221,6 @@ class _PracticePageState extends State<PracticePage>
   void dispose() {
     _ticker.dispose();
     _engine.dispose();
-    _click?.dispose();
-    _clickAccent?.dispose();
     _releaseAllNotes();
     super.dispose();
   }
