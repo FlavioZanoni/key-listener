@@ -55,6 +55,14 @@ class PracticeEngine extends ChangeNotifier {
   /// report the right key an octave off (harmonics, low-frequency rolloff),
   /// and non-piano MIDIs may sit in octaves a 61-key keyboard can't reach.
   final bool octaveStrict;
+
+  /// Whether matching demands the exact pitch right now. Octave leniency is
+  /// a workaround for the microphone guessing the octave wrong; a USB MIDI
+  /// keyboard reports the key that was physically pressed, so being lenient
+  /// there just credits wrong notes - and lit two keys at once, the one held
+  /// plus the song's octave flashed by the hit. Live, not fixed at
+  /// construction: [input] can hot-swap to MIDI mid-session.
+  bool get strictOctave => octaveStrict || input.exact;
   final List<NoteEvent> notes; // practiced track only, sorted by startMs
   final List<NoteState> noteStates;
 
@@ -194,7 +202,7 @@ class PracticeEngine extends ChangeNotifier {
   /// verifies, [_pitchMatches] maps it back to the song's note. Strict mode
   /// listens for the exact pitches only.
   Set<int> _withOctaves(Set<int> pitches) {
-    if (octaveStrict) return pitches;
+    if (strictOctave) return pitches;
     return {
       for (final p in pitches) ...[
         p,
@@ -410,7 +418,7 @@ class PracticeEngine extends ChangeNotifier {
   }
 
   bool _pitchMatches(int expected, int heard) =>
-      expected == heard || (!octaveStrict && expected % 12 == heard % 12);
+      expected == heard || (!strictOctave && expected % 12 == heard % 12);
 
   void _onNote(DetectedNote heard) {
     lastHeardPitch = heard.pitch;

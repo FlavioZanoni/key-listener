@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:key_listener/engine/practice_engine.dart';
 import 'package:key_listener/models/song.dart';
@@ -62,6 +63,29 @@ void main() {
     for (final h in Hands.values) {
       expect(_page(h, leftTrack: null).deselectedHand, isNull);
     }
+  });
+
+  testWidgets('a sheet stays centred when the display cutout is on one side',
+      (tester) async {
+    // Landscape phone with the camera cutout down the left edge: a plain
+    // SafeArea would pad only that side, leaving a fat border on the left
+    // and the content almost touching the right.
+    await tester.pumpWidget(MaterialApp(
+      home: MediaQuery(
+        data: const MediaQueryData(padding: EdgeInsets.only(left: 48)),
+        child: Builder(
+          builder: (context) => sheetInsets(
+            context,
+            child: const SizedBox.expand(child: Placeholder()),
+          ),
+        ),
+      ),
+    ));
+
+    final screen = tester.getRect(find.byType(MaterialApp));
+    final content = tester.getRect(find.byType(Placeholder));
+    expect(content.left - screen.left, screen.right - content.right);
+    expect(content.left - screen.left, 48);
   });
 
   test('the unplayed hand is accompaniment, never silently dropped', () {

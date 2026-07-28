@@ -419,8 +419,9 @@ class _SongSelectPageState extends State<SongSelectPage> {
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Strict octave matching'),
                   subtitle: const Text(
-                      'Off: the right key counts in any octave. Phone mics '
-                      'often hear notes an octave off.',
+                      'Off: the right key counts in any octave, for the mic '
+                      'only - it often hears notes an octave off. A MIDI '
+                      'keyboard always needs the exact key.',
                       style: TextStyle(fontSize: 12, color: Colors.white54)),
                   value: _settings.octaveStrict,
                   onChanged: (v) => update(() => _settings.octaveStrict = v),

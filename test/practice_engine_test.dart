@@ -178,6 +178,34 @@ void main() {
     expect(strict.noteStates[0], NoteState.upcoming);
   });
 
+  test('an exact input (MIDI) demands the exact octave, lenient setting or not',
+      () async {
+    // The mic guesses octaves; a MIDI keyboard reports the key that was
+    // physically pressed. Crediting C5 for a C4 both accepted a wrong note
+    // and lit two keys at once - the one held plus the song's octave.
+    final input = FakeInput(exact: true);
+    final engine = PracticeEngine(
+      song: twoNoteSong(),
+      tracks: {0},
+      mode: PracticeMode.wait,
+      input: input, // octaveStrict left off: the default setting
+    );
+    await engine.start();
+    expect(engine.strictOctave, true);
+
+    engine.tick(10000); // frozen at note 0 (pitch 60, C4)
+    // The input hint stays exact too - no octave twins to listen for.
+    expect(input.lastExpected, {60});
+
+    await input.play(72); // C5 on the keyboard: a different key, not a hit
+    expect(engine.noteStates[0], NoteState.upcoming);
+    expect(engine.pressedPitches, isEmpty);
+
+    await input.play(60);
+    expect(engine.noteStates[0], NoteState.hit);
+    expect(engine.pressedPitches, {60});
+  });
+
   test('metronome fires on beat crossings and pauses with the wait-mode clock',
       () async {
     final input = FakeInput();

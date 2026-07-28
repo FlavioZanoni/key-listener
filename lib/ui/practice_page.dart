@@ -652,7 +652,8 @@ class _PracticePageState extends State<PracticePage>
       backgroundColor: const Color(0xFF16203A),
       isScrollControlled: true,
       builder: (context) => StatefulBuilder(
-        builder: (context, setSheetState) => SafeArea(
+        builder: (context, setSheetState) => sheetInsets(
+          context,
           // Landscape leaves very little height, so the rows scroll rather
           // than overflow, and the sheet never swallows the whole screen.
           child: ConstrainedBox(
@@ -940,7 +941,7 @@ class _PracticePageState extends State<PracticePage>
     final expected = _engine.expectedPitches.toList()..sort();
     final expectedNames =
         expected.map(widget.settings.noteName).join(' + ');
-    final strict = _engine.octaveStrict;
+    final strict = _engine.strictOctave;
 
     final heard = _engine.lastHeardPitch;
     final heardAt = _engine.lastHeardAt;
@@ -1193,6 +1194,20 @@ class _PracticePageState extends State<PracticePage>
 /// of the practiced track with a range slider underneath. Pops with the
 /// chosen (startMs, endMs), with (-1, -1) meaning "clear the loop", or
 /// null on cancel.
+/// Keeps a bottom sheet clear of the system insets without going lopsided.
+/// A plain SafeArea in landscape pads only the side the display cutout is on,
+/// which reads as a fat border down one edge with the content nearly touching
+/// the other. Both sides take the larger inset instead, so it stays centred.
+@visibleForTesting
+Widget sheetInsets(BuildContext context, {required Widget child}) {
+  final inset = MediaQuery.of(context).padding;
+  final side = inset.left > inset.right ? inset.left : inset.right;
+  return Padding(
+    padding: EdgeInsets.only(left: side, right: side, bottom: inset.bottom),
+    child: child,
+  );
+}
+
 class _SectionPicker extends StatefulWidget {
   final List<NoteEvent> notes;
   final double durationMs;
@@ -1217,7 +1232,8 @@ class _SectionPickerState extends State<_SectionPicker> {
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
+    return sheetInsets(
+      context,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 14, 20, 10),
         child: Column(
