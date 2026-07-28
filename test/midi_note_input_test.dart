@@ -57,4 +57,20 @@ void main() {
     final events = await run(input, []);
     expect(events.map((e) => e.pitch), [48, 52]);
   });
+
+  test('dispose closes the notes stream, and works after stop', () async {
+    final input = make([
+      [0x90, 60, 100],
+    ]);
+    await input.start();
+    await Future<void>.delayed(Duration.zero);
+    await input.stop();
+
+    expect(input.notes.isBroadcast, true);
+    var done = false;
+    input.notes.listen(null, onDone: () => done = true);
+    await input.dispose();
+    await Future<void>.delayed(Duration.zero);
+    expect(done, true);
+  });
 }

@@ -214,4 +214,18 @@ void main() {
     final lag = receivedAt[verifiedIndex].difference(events[verifiedIndex].at);
     expect(lag, greaterThan(const Duration(milliseconds: 50)));
   });
+
+  test('dispose closes the notes stream, and works after stop', () async {
+    final d = make([tone([60], 0.3), silence(0.2)]);
+    d.setExpected({60});
+    await d.start();
+    await Future<void>.delayed(Duration.zero);
+    await d.stop();
+
+    var done = false;
+    d.notes.listen(null, onDone: () => done = true);
+    await d.dispose();
+    await Future<void>.delayed(Duration.zero);
+    expect(done, true);
+  });
 }

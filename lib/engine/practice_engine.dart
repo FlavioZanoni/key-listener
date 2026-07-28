@@ -128,13 +128,17 @@ class PracticeEngine extends ChangeNotifier {
   final List<int> _chordHitIndices = [];
   DateTime? _chordFirstHitAt;
 
+  /// Non-null when the input failed to start (e.g. microphone permission
+  /// denied). The session still runs so the player can listen and skip.
+  String? inputError;
+
   PracticeEngine({
     required Song song,
-    required int track,
+    required Set<int> tracks,
     required this.mode,
     required this.input,
     this.octaveStrict = false,
-  })  : notes = song.notesOfTrack(track),
+  })  : notes = song.notesOfTracks(tracks),
         noteStates = [],
         _beats = song.beats,
         _songEndMs = song.durationMs {
@@ -205,7 +209,11 @@ class PracticeEngine extends ChangeNotifier {
 
   Future<void> start() async {
     _sub = input.notes.listen(_onNote);
-    await input.start();
+    try {
+      await input.start();
+    } catch (e) {
+      inputError = e.toString();
+    }
     running = true;
     notifyListeners();
   }
@@ -275,7 +283,18 @@ class PracticeEngine extends ChangeNotifier {
     }
 
     if (listen) {
-      // Listen-through: free-run, nothing judged.
+      // Listen-through: light each note as the clock reaches it, so blocks
+      // turn as they cross the hit line and the cursor keeps advancing.
+      // Nothing is judged; the count is bumped only to stay symmetric with
+      // _jumpTo, which decrements per note it resets. Skipping it here sent
+      // `hits` negative on rewind, and listen mode never displays it anyway.
+      for (var i = _cursor; i < notes.length; i++) {
+        if (notes[i].startMs > next) break;
+        if (noteStates[i] == NoteState.upcoming) {
+          noteStates[i] = NoteState.hit;
+          hits++;
+        }
+      }
     } else if (mode == PracticeMode.wait) {
       // Freeze the clock at the earliest unplayed note.
       for (var i = _cursor; i < notes.length; i++) {
@@ -575,6 +594,7 @@ class PracticeEngine extends ChangeNotifier {
   void dispose() {
     _sub?.cancel();
     unawaited(input.stop());
+    unawaited(input.dispose());
     super.dispose();
   }
 }

@@ -34,6 +34,11 @@ class AutoNoteInput extends NoteInput {
 
   final _controller = StreamController<DetectedNote>.broadcast();
   NoteInput? _active;
+
+  /// Mirrors [_active] but survives [stop] clearing it, so [dispose] can
+  /// still reach the child input to close its controller even when the
+  /// caller stops before disposing (the documented sequence).
+  NoteInput? _lastActive;
   StreamSubscription<DetectedNote>? _pipe;
   StreamSubscription<void>? _setupSub;
   Set<int> _lastExpected = const {};
@@ -114,6 +119,7 @@ class AutoNoteInput extends NoteInput {
 
   Future<void> _activate(NoteInput input) async {
     _active = input;
+    _lastActive = input;
     input.setExpected(_lastExpected);
     _pipe = input.notes.listen((n) {
       if (!_controller.isClosed) _controller.add(n);
@@ -132,5 +138,11 @@ class AutoNoteInput extends NoteInput {
     _pipe = null;
     await _active?.stop();
     _active = null;
+  }
+
+  @override
+  Future<void> dispose() async {
+    await _lastActive?.dispose();
+    if (!_controller.isClosed) await _controller.close();
   }
 }

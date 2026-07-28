@@ -8,6 +8,22 @@ import 'keyboard_layout.dart';
 /// caller (this view does no scoring/engine logic of its own).
 enum NoteState { upcoming, hit, missed }
 
+/// Y offset at which a note's letter should sit, or null when the visible
+/// part of the block is too short to fit it legibly.
+///
+/// Anchored to the part of the block that is actually on screen, not to the
+/// block's start edge. A note crossing the hit line has that edge below the
+/// view, so anchoring there sliced the glyph in half against the keyboard
+/// (leaving a stray half-letter with no block behind it) and hid the letter
+/// outright on long notes whose start had already scrolled past.
+@visibleForTesting
+double? noteLabelY(Rect rect, double viewHeight, double labelHeight) {
+  final top = rect.top < 0 ? 0.0 : rect.top;
+  final bottom = rect.bottom > viewHeight ? viewHeight : rect.bottom;
+  if (bottom - top < labelHeight + 6) return null;
+  return bottom - labelHeight - 4;
+}
+
 /// A generous upper bound on how long a single held note can be, in
 /// milliseconds, used only to decide how far back to look when culling
 /// notes that have scrolled out of view. The song model carries no tempo
@@ -17,8 +33,8 @@ enum NoteState { upcoming, hit, missed }
 const int _kAssumedMaxNoteDurationMs = 30000;
 
 /// Approximate spacing (in ms) between the faint horizontal grid lines.
-/// The song model doesn't carry a tempo/time-signature, so this is a fixed
-/// visual rhythm rather than a true beat grid.
+/// Used when beats is empty. When beats is non-empty, grid lines are drawn
+/// at the real beat times from the song's tempo and time-signature map.
 const double _kGridLineSpacingMs = 500;
 
 /// Renders notes falling from the top of the view down to a hit line at the
@@ -46,6 +62,15 @@ class FallingNotesView extends StatelessWidget {
   /// Draw the note letter (C, D#, ...) on each falling block.
   final bool showNoteNames;
 
+  /// Notes whose track is in this set paint in left-hand colors; all others
+  /// use right-hand colors. Empty set means all notes are right-hand.
+  final Set<int> leftTracks;
+
+  /// Real beat grid times from the song's tempo/time-signature map. When
+  /// non-empty, grid lines are drawn at these times and bar starts (accent)
+  /// are visibly stronger. When empty, falls back to fixed-spacing grid.
+  final List<Beat> beats;
+
   const FallingNotesView({
     super.key,
     required this.notes,
@@ -54,6 +79,8 @@ class FallingNotesView extends StatelessWidget {
     required this.layout,
     this.lookAheadMs = 3000,
     this.showNoteNames = false,
+    this.leftTracks = const <int>{},
+    this.beats = const <Beat>[],
   });
 
   @override
@@ -73,6 +100,8 @@ class FallingNotesView extends StatelessWidget {
             layout: layout,
             lookAheadMs: lookAheadMs,
             showNoteNames: showNoteNames,
+            leftTracks: leftTracks,
+            beats: beats,
           ),
         );
       },
@@ -87,15 +116,12 @@ class _FallingNotesPainter extends CustomPainter {
   final KeyboardLayout layout;
   final double lookAheadMs;
   final bool showNoteNames;
+  final Set<int> leftTracks;
+  final List<Beat> beats;
 
   static const _noteLetters = [
     'C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B', //
   ];
-
-  /// One label painter per pitch class, laid out lazily and reused across
-  /// notes and frames.
-  static final List<TextPainter?> _labelCache =
-      List<TextPainter?>.filled(12, null);
 
   _FallingNotesPainter({
     required this.notes,
@@ -104,6 +130,8 @@ class _FallingNotesPainter extends CustomPainter {
     required this.layout,
     required this.lookAheadMs,
     required this.showNoteNames,
+    required this.leftTracks,
+    required this.beats,
   });
 
   /// First index whose `startMs` is `>= target`, via binary search over the
@@ -114,6 +142,22 @@ class _FallingNotesPainter extends CustomPainter {
     while (lo < hi) {
       final mid = (lo + hi) >> 1;
       if (notes[mid].startMs < target) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    return lo;
+  }
+
+  /// First index whose `timeMs` is `>= target`, via binary search over the
+  /// (sorted-by-timeMs) beat list.
+  int _lowerBoundBeats(int target) {
+    var lo = 0;
+    var hi = beats.length;
+    while (lo < hi) {
+      final mid = (lo + hi) >> 1;
+      if (beats[mid].timeMs < target) {
         lo = mid + 1;
       } else {
         hi = mid;
@@ -160,17 +204,43 @@ class _FallingNotesPainter extends CustomPainter {
     double pxPerMs,
     double Function(num) timeToY,
   ) {
-    final gridPaint = Paint()
-      ..color = Colors.white.withValues(alpha: 0.05)
-      ..strokeWidth = 1;
-
     final windowTopMs = positionMs + lookAheadMs;
-    final firstLine =
-        (positionMs / _kGridLineSpacingMs).floor() * _kGridLineSpacingMs;
-    for (var t = firstLine; t <= windowTopMs; t += _kGridLineSpacingMs) {
-      final y = timeToY(t);
-      if (y < 0 || y > size.height) continue;
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
+
+    if (beats.isNotEmpty) {
+      // Draw grid at real beat times.
+      final normalPaint = Paint()
+        ..color = Colors.white.withValues(alpha: 0.05)
+        ..strokeWidth = 1;
+      final accentPaint = Paint()
+        ..color = Colors.white.withValues(alpha: 0.15)
+        ..strokeWidth = 1.5;
+
+      // Beats earlier than now sit below the hit line, i.e. off-screen, so
+      // the scan starts at the playhead rather than the note list's
+      // long-held-note lookback.
+      final startIndex = _lowerBoundBeats(positionMs.toInt());
+
+      for (var i = startIndex; i < beats.length; i++) {
+        final beat = beats[i];
+        if (beat.timeMs > windowTopMs.toInt()) break;
+        final y = timeToY(beat.timeMs);
+        if (y < 0 || y > size.height) continue;
+        final paint = beat.accent ? accentPaint : normalPaint;
+        canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
+      }
+    } else {
+      // Fallback: draw fixed-spacing grid.
+      final gridPaint = Paint()
+        ..color = Colors.white.withValues(alpha: 0.05)
+        ..strokeWidth = 1;
+
+      final firstLine =
+          (positionMs / _kGridLineSpacingMs).floor() * _kGridLineSpacingMs;
+      for (var t = firstLine; t <= windowTopMs; t += _kGridLineSpacingMs) {
+        final y = timeToY(t);
+        if (y < 0 || y > size.height) continue;
+        canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
+      }
     }
   }
 
@@ -200,7 +270,8 @@ class _FallingNotesPainter extends CustomPainter {
     if (rect.bottom < 0 || rect.top > size.height) return;
 
     final isBlackKey = layout.isBlack(note.pitch);
-    final colors = _colorsFor(state, isBlackKey);
+    final isLeftHand = leftTracks.contains(note.track);
+    final colors = _colorsFor(state, isBlackKey, isLeftHand);
 
     final rrect = RRect.fromRectAndRadius(
       rect.deflate(1.5),
@@ -231,14 +302,14 @@ class _FallingNotesPainter extends CustomPainter {
     // Upcoming blocks only: judged blocks are faint, and a bright letter
     // outliving its block reads as text floating on the background.
     if (showNoteNames && state == NoteState.upcoming) {
-      _drawNoteName(canvas, note.pitch, rect);
+      _drawNoteName(canvas, size, note.pitch, rect);
     }
   }
 
   /// Note letter near the bottom of the block (the end that hits the keys),
   /// skipped when the block is too small to fit it legibly.
-  void _drawNoteName(Canvas canvas, int pitch, Rect rect) {
-    final tp = _labelCache[pitch % 12] ??= (TextPainter(
+  void _drawNoteName(Canvas canvas, Size size, int pitch, Rect rect) {
+    final tp = TextPainter(
       text: TextSpan(
         text: _noteLetters[pitch % 12],
         style: const TextStyle(
@@ -249,20 +320,29 @@ class _FallingNotesPainter extends CustomPainter {
         ),
       ),
       textDirection: TextDirection.ltr,
-    )..layout());
-    if (rect.width < tp.width + 4 || rect.height < tp.height + 6) return;
-    tp.paint(
-      canvas,
-      Offset(rect.center.dx - tp.width / 2, rect.bottom - tp.height - 4),
-    );
+    )..layout();
+
+    if (rect.width < tp.width + 4) return;
+    final y = noteLabelY(rect, size.height, tp.height);
+    if (y == null) return;
+    tp.paint(canvas, Offset(rect.center.dx - tp.width / 2, y));
   }
 
-  (Color, Color) _colorsFor(NoteState state, bool isBlackKey) {
+  (Color, Color) _colorsFor(NoteState state, bool isBlackKey, bool isLeftHand) {
     switch (state) {
       case NoteState.upcoming:
-        return isBlackKey
-            ? (const Color(0xFF6A3FBF), const Color(0xFF3A2073))
-            : (const Color(0xFF29B6F6), const Color(0xFF0D47A1));
+        if (isLeftHand) {
+          // Black keys go markedly deeper than white ones, mirroring the
+          // right hand's blue/purple split, so the two key types stay
+          // tellable apart within the same hand.
+          return isBlackKey
+              ? (const Color(0xFFEF6C00), const Color(0xFF8F3E00))
+              : (const Color(0xFFFFC107), const Color(0xFFFFA000));
+        } else {
+          return isBlackKey
+              ? (const Color(0xFF6A3FBF), const Color(0xFF3A2073))
+              : (const Color(0xFF29B6F6), const Color(0xFF0D47A1));
+        }
       case NoteState.hit:
         return (
           const Color(0xFF69F0AE).withValues(alpha: 0.7),
@@ -280,6 +360,8 @@ class _FallingNotesPainter extends CustomPainter {
         oldDelegate.showNoteNames != showNoteNames ||
         oldDelegate.layout != layout ||
         !listEquals(oldDelegate.notes, notes) ||
-        !listEquals(oldDelegate.noteStates, noteStates);
+        !listEquals(oldDelegate.noteStates, noteStates) ||
+        !setEquals(oldDelegate.leftTracks, leftTracks) ||
+        !listEquals(oldDelegate.beats, beats);
   }
 }

@@ -22,7 +22,13 @@ class SongSelectPage extends StatefulWidget {
   @visibleForTesting
   final List<RecentSong>? initialRecents;
 
-  const SongSelectPage({super.key, this.initialRecents});
+  /// Test seam, same reason as [initialRecents]: every route to a loaded song
+  /// goes through file IO that never completes under fake-async, so tests of
+  /// the track pickers inject the song instead.
+  @visibleForTesting
+  final Song? initialSong;
+
+  const SongSelectPage({super.key, this.initialRecents, this.initialSong});
 
   @override
   State<SongSelectPage> createState() => _SongSelectPageState();
@@ -33,6 +39,8 @@ class _SongSelectPageState extends State<SongSelectPage> {
 
   Song? _song;
   int _track = 0;
+  int? _leftTrack;
+  bool _twoHands = false;
   PracticeMode _mode = PracticeMode.wait;
   String? _error;
   List<RecentSong> _recents = [];
@@ -60,6 +68,11 @@ class _SongSelectPageState extends State<SongSelectPage> {
           ?.listen((_) => _refreshMidi(), onError: (_) {});
     } catch (_) {} // platform channel unavailable (tests)
     _recents = widget.initialRecents ?? [];
+    final injected = widget.initialSong;
+    if (injected != null) {
+      _song = injected;
+      _track = _defaultTrack(injected);
+    }
     if (widget.initialRecents == null) {
       Recents.list().then((r) {
         if (mounted) setState(() => _recents = r);
@@ -147,14 +160,18 @@ class _SongSelectPageState extends State<SongSelectPage> {
   }
 
   Future<void> _pickFile() async {
-    final result = await FilePicker.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: ['mid', 'midi'],
-      withData: true,
-    );
-    final file = result?.files.firstOrNull;
-    if (file == null || file.bytes == null) return;
-    _loadBytes(file.bytes!, file.name);
+    try {
+      final result = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['mid', 'midi'],
+        withData: true,
+      );
+      final file = result?.files.firstOrNull;
+      if (file == null || file.bytes == null) return;
+      _loadBytes(file.bytes!, file.name);
+    } catch (e) {
+      setState(() => _error = 'Could not open file: $e');
+    }
   }
 
   Future<void> _openRecent(RecentSong recent) async {
@@ -172,10 +189,14 @@ class _SongSelectPageState extends State<SongSelectPage> {
       setState(() {
         _song = song;
         _track = _defaultTrack(song);
+        _leftTrack = null;
+        _twoHands = false;
         _error = null;
       });
       Recents.add(title, bytes).then((r) {
         if (mounted) setState(() => _recents = r);
+      }).catchError((_) {
+        // Recents is a nicety; fail quietly if it can't write.
       });
     } catch (e) {
       setState(() => _error = 'Could not read MIDI file: $e');
@@ -199,13 +220,54 @@ class _SongSelectPageState extends State<SongSelectPage> {
     return best;
   }
 
+  /// Default left hand: the busiest track that is not already the right hand.
+  /// Picking by note count rather than position because hand tracks are named
+  /// inconsistently across files, but the two hands are almost always the two
+  /// busiest tracks.
+  int _secondMostNotesTrack(Song song) {
+    final others = song.tracks.where((t) => t.index != _track).toList()
+      ..sort((a, b) => b.noteCount.compareTo(a.noteCount));
+    return others.isEmpty ? _track : others.first.index;
+  }
+
+  /// Mean pitch of a track. Note count cannot tell the hands apart: real
+  /// arrangements often name both tracks identically ("CFX Concert Grand"
+  /// and "CFX Concert Grand #2") and the left hand frequently carries MORE
+  /// notes than the right, which would seat the hands backwards. Pitch is
+  /// what actually separates them.
+  double _meanPitch(Song song, int track) {
+    var sum = 0, count = 0;
+    for (final n in song.notes) {
+      if (n.track == track) {
+        sum += n.pitch;
+        count++;
+      }
+    }
+    return count == 0 ? 0 : sum / count;
+  }
+
+  /// Seats the two chosen tracks on the correct hands, lower pitch left.
+  void _orderHandsByPitch(Song song) {
+    final left = _leftTrack;
+    if (left == null || left == _track) return;
+    if (_meanPitch(song, left) > _meanPitch(song, _track)) {
+      _leftTrack = _track;
+      _track = left;
+    }
+  }
+
   void _start() {
     final song = _song;
     if (song == null) return;
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => PracticePage(
-            song: song, track: _track, mode: _mode, settings: _settings),
+          song: song,
+          track: _track,
+          leftTrack: _twoHands ? _leftTrack : null,
+          mode: _mode,
+          settings: _settings,
+        ),
       ),
     );
   }
@@ -500,6 +562,7 @@ class _SongSelectPageState extends State<SongSelectPage> {
   /// Song info at the top, track chips in their own scrollable area, and
   /// mode + Start pinned at the bottom so they're always reachable.
   Widget _songConfigPane(BuildContext context, Song song) {
+    final canUseTwo = song.tracks.length >= 2;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -516,7 +579,38 @@ class _SongSelectPageState extends State<SongSelectPage> {
           style: const TextStyle(color: Colors.white60),
         ),
         const SizedBox(height: 12),
-        const Text('Track to practice'),
+        if (canUseTwo)
+          Row(
+            children: [
+              // The label stays put whether or not the toggle is on, so the
+              // chips below are never unlabelled. A chip rather than a Switch
+              // because this pane is only ~356px wide in the app's normal
+              // landscape orientation, and a labelled Switch overflowed it.
+              Flexible(
+                child: Text(
+                  _twoHands ? 'Tracks to practice' : 'Track to practice',
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: 8),
+              FilterChip(
+                visualDensity: VisualDensity.compact,
+                label: const Text('Two hands'),
+                selected: _twoHands,
+                onSelected: (v) {
+                  setState(() {
+                    _twoHands = v;
+                    if (v && _leftTrack == null) {
+                      _leftTrack = _secondMostNotesTrack(song);
+                      _orderHandsByPitch(song);
+                    }
+                  });
+                },
+              ),
+            ],
+          )
+        else
+          const Text('Track to practice'),
         const SizedBox(height: 8),
         Expanded(
           child: Scrollbar(
@@ -526,15 +620,55 @@ class _SongSelectPageState extends State<SongSelectPage> {
               controller: _tracksScroll,
               primary: false,
               padding: const EdgeInsets.only(right: 12),
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 8,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  for (final t in song.tracks)
-                    ChoiceChip(
-                      label: Text('${t.name} (${t.noteCount})'),
-                      selected: _track == t.index,
-                      onSelected: (_) => setState(() => _track = t.index),
+                  if (_twoHands && canUseTwo) ...[
+                    const Text('Right hand', style: TextStyle(color: Colors.white60)),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final t in song.tracks)
+                          ChoiceChip(
+                            label: Text('${t.name} (${t.noteCount})'),
+                            selected: _track == t.index,
+                            onSelected: (_leftTrack == t.index)
+                                ? null
+                                : (_) => setState(() => _track = t.index),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    const Text('Left hand', style: TextStyle(color: Colors.white60)),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final t in song.tracks)
+                          ChoiceChip(
+                            label: Text('${t.name} (${t.noteCount})'),
+                            selected: _leftTrack == t.index,
+                            onSelected: (_track == t.index)
+                                ? null
+                                : (_) => setState(() => _leftTrack = t.index),
+                          ),
+                      ],
+                    ),
+                  ] else
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final t in song.tracks)
+                          ChoiceChip(
+                            label: Text('${t.name} (${t.noteCount})'),
+                            selected: _track == t.index,
+                            onSelected: (_) => setState(() => _track = t.index),
+                          ),
+                      ],
                     ),
                 ],
               ),

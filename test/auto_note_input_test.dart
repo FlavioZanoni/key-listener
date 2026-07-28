@@ -10,6 +10,7 @@ class FakeInput extends NoteInput {
   final controller = StreamController<DetectedNote>.broadcast();
   bool started = false;
   bool stopped = false;
+  bool disposed = false;
   Set<int> expected = const {};
 
   @override
@@ -18,6 +19,8 @@ class FakeInput extends NoteInput {
   Future<void> start() async => started = true;
   @override
   Future<void> stop() async => stopped = true;
+  @override
+  Future<void> dispose() async => disposed = true;
   @override
   void setExpected(Set<int> pitches) => expected = pitches;
 }
@@ -107,5 +110,28 @@ void main() {
 
     await auto.stop();
     expect(midi.stopped, true);
+  });
+
+  test('dispose after stop disposes the last active child and closes '
+      'the notes stream, without throwing', () async {
+    final midi = FakeInput('midi');
+
+    final auto = AutoNoteInput(
+      micSensitivity: 1,
+      probeForTest: () async => true,
+      setupChangesForTest: const Stream.empty(),
+      midiFactoryForTest: () => midi,
+      micFactoryForTest: () => FakeInput('mic'),
+    );
+    await auto.start();
+    await auto.stop();
+
+    var done = false;
+    auto.notes.listen(null, onDone: () => done = true);
+    await auto.dispose();
+    await Future<void>.delayed(Duration.zero);
+
+    expect(midi.disposed, true);
+    expect(done, true);
   });
 }

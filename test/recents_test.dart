@@ -42,6 +42,24 @@ void main() {
     expect(await Recents.list(), isEmpty);
   });
 
+  test('dropped songs have their files deleted, kept songs do not', () async {
+    final paths = <String, String>{};
+    for (var i = 0; i < 20; i++) {
+      final list = await Recents.add('song $i', bytes(i));
+      paths['song $i'] = list.first.path;
+    }
+
+    final kept = await Recents.list();
+    expect(kept.length, 15);
+
+    for (final name in kept.map((r) => r.name)) {
+      expect(File(paths[name]!).existsSync(), isTrue, reason: name);
+    }
+    for (var i = 0; i < 5; i++) {
+      expect(File(paths['song $i']!).existsSync(), isFalse, reason: 'song $i');
+    }
+  });
+
   test('concurrent adds lose no updates', () async {
     await Future.wait([
       Recents.add('x', bytes(1)),

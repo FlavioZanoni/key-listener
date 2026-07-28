@@ -25,19 +25,18 @@ class MidiLoader {
 
     final tempoMap = _TempoMap.build(midiFile.tracks, ticksPerBeat);
 
-    // First pass: build notes + a display name per *original* track index.
+    // First pass: build notes per track.
     final rawNotesByTrack = <List<_RawNote>>[];
-    final rawNames = <String>[];
-    final rawPrograms = <int>[];
+    final trackNames = <String>[];
 
     for (var trackIndex = 0; trackIndex < midiFile.tracks.length; trackIndex++) {
       final track = midiFile.tracks[trackIndex];
       rawNotesByTrack.add(_parseTrack(track, tempoMap));
-      rawNames.add(_trackName(track, trackIndex));
-      rawPrograms.add(_trackProgram(track));
+      trackNames.add(_trackName(track, trackIndex));
     }
 
-    // Second pass: drop empty tracks and remap indices into the final list.
+    // Second pass: group notes by (trackIndex, channel) and drop empty groups.
+    // For each group, check if multiple channels exist in the chunk.
     final songTracks = <SongTrack>[];
     final allNotes = <NoteEvent>[];
     var nextIndex = 0;
@@ -46,22 +45,45 @@ class MidiLoader {
       final rawNotes = rawNotesByTrack[trackIndex];
       if (rawNotes.isEmpty) continue;
 
-      final finalIndex = nextIndex++;
-      songTracks.add(SongTrack(
-        index: finalIndex,
-        name: rawNames[trackIndex],
-        noteCount: rawNotes.length,
-        program: rawPrograms[trackIndex],
-      ));
+      final midiTrack = midiFile.tracks[trackIndex];
 
-      for (final raw in rawNotes) {
-        allNotes.add(NoteEvent(
-          pitch: raw.pitch,
-          startMs: raw.startMs,
-          durationMs: raw.durationMs,
-          track: finalIndex,
-          velocity: raw.velocity,
+      // Channels that have notes in this chunk, in channel order so the
+      // track picker lists them predictably rather than in first-note order.
+      final channelsInTrack = <int>{
+        for (final raw in rawNotes) raw.channel
+      }.toList()
+        ..sort();
+
+      // For each channel, create a SongTrack and add its notes.
+      for (final channel in channelsInTrack) {
+        final channelNotes = rawNotes.where((n) => n.channel == channel).toList();
+        if (channelNotes.isEmpty) continue;
+
+        final finalIndex = nextIndex++;
+
+        // Disambiguate name if this chunk has multiple channels.
+        var trackName = trackNames[trackIndex];
+        if (channelsInTrack.length > 1) {
+          // 1-based channel number for human readability.
+          trackName = '$trackName (ch ${channel + 1})';
+        }
+
+        songTracks.add(SongTrack(
+          index: finalIndex,
+          name: trackName,
+          noteCount: channelNotes.length,
+          program: _trackProgram(midiTrack, channel),
         ));
+
+        for (final raw in channelNotes) {
+          allNotes.add(NoteEvent(
+            pitch: raw.pitch,
+            startMs: raw.startMs,
+            durationMs: raw.durationMs,
+            track: finalIndex,
+            velocity: raw.velocity,
+          ));
+        }
       }
     }
 
@@ -152,6 +174,7 @@ class MidiLoader {
         startMs: startMs,
         durationMs: durationMs < 0 ? 0 : durationMs,
         velocity: velocity,
+        channel: channel,
       ));
     }
 
@@ -181,8 +204,9 @@ class MidiLoader {
     // Anything still pending never got a NoteOff: close it at the track's
     // last event time.
     final lastTick = tick;
-    for (final byPitch in pending.values) {
-      for (final entry in byPitch.entries) {
+    for (final channelEntry in pending.entries) {
+      final channel = channelEntry.key;
+      for (final entry in channelEntry.value.entries) {
         final pitch = entry.key;
         for (final (startTick, velocity) in entry.value) {
           final startMs = tempoMap.tickToMs(startTick);
@@ -193,6 +217,7 @@ class MidiLoader {
             startMs: startMs,
             durationMs: durationMs < 0 ? 0 : durationMs,
             velocity: velocity,
+            channel: channel,
           ));
         }
       }
@@ -201,13 +226,20 @@ class MidiLoader {
     return notes;
   }
 
-  /// The track's General MIDI program (instrument): first ProgramChange
-  /// wins; piano when the track never sets one.
-  static int _trackProgram(List<MidiEvent> track) {
+  /// General MIDI program (instrument) for a given channel in [track]:
+  /// first ProgramChange on that channel wins. Falls back to the first
+  /// ProgramChange in the track, then piano (0).
+  static int _trackProgram(List<MidiEvent> track, int channel) {
+    // Nullable, not a 0 sentinel: program 0 is Acoustic Grand Piano, the most
+    // common patch there is, so `firstProgram == 0` cannot mean "unset".
+    int? firstProgram;
     for (final event in track) {
-      if (event is ProgramChangeMidiEvent) return event.programNumber;
+      if (event is ProgramChangeMidiEvent) {
+        firstProgram ??= event.programNumber;
+        if (event.channel == channel) return event.programNumber;
+      }
     }
-    return 0;
+    return firstProgram ?? 0;
   }
 }
 
@@ -217,12 +249,14 @@ class _RawNote {
   final int startMs;
   final int durationMs;
   final int velocity;
+  final int channel; // MIDI channel 0-15
 
   const _RawNote({
     required this.pitch,
     required this.startMs,
     required this.durationMs,
     required this.velocity,
+    required this.channel,
   });
 }
 

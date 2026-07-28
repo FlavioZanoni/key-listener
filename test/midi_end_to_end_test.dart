@@ -80,7 +80,7 @@ void main() {
       final detector = MicNoteDetector(streamFactory: () => controller.stream);
       final engine = PracticeEngine(
         song: song,
-        track: track,
+        tracks: {track},
         mode: PracticeMode.wait,
         input: detector,
       );

@@ -33,6 +33,11 @@ class FakeInput extends NoteInput {
   @override
   Future<void> stop() async {}
 
+  @override
+  Future<void> dispose() async {
+    await _controller.close();
+  }
+
   /// [onsetAgoMs] backdates the note's estimated onset, simulating mic
   /// detection latency (DetectedNote.at is onset time, not emission time).
   Future<void> play(int pitch,
@@ -60,13 +65,32 @@ Song twoNoteSong() => Song(
       ],
     );
 
+class ThrowingInput extends NoteInput {
+  final thrownError = StateError('microphone permission denied');
+  final _controller = StreamController<DetectedNote>.broadcast();
+
+  @override
+  Stream<DetectedNote> get notes => _controller.stream;
+
+  @override
+  Future<void> start() async => throw thrownError;
+
+  @override
+  Future<void> stop() async {}
+
+  @override
+  Future<void> dispose() async {
+    await _controller.close();
+  }
+}
+
 void main() {
   test('wait mode freezes at a due note and resumes on correct pitch',
       () async {
     final input = FakeInput();
     final engine = PracticeEngine(
       song: twoNoteSong(),
-      track: 0,
+      tracks: {0},
       mode: PracticeMode.wait,
       input: input,
     );
@@ -97,7 +121,7 @@ void main() {
     final input = FakeInput();
     final engine = PracticeEngine(
       song: twoNoteSong(),
-      track: 0,
+      tracks: {0},
       mode: PracticeMode.continuous,
       input: input,
     );
@@ -129,7 +153,7 @@ void main() {
     final input = FakeInput();
     final engine = PracticeEngine(
       song: twoNoteSong(),
-      track: 0,
+      tracks: {0},
       mode: PracticeMode.wait,
       input: input,
     );
@@ -143,7 +167,7 @@ void main() {
     // Strict mode rejects the same thing.
     final strict = PracticeEngine(
       song: twoNoteSong(),
-      track: 0,
+      tracks: {0},
       mode: PracticeMode.wait,
       input: input,
       octaveStrict: true,
@@ -159,7 +183,7 @@ void main() {
     final input = FakeInput();
     final engine = PracticeEngine(
       song: twoNoteSong(),
-      track: 0,
+      tracks: {0},
       mode: PracticeMode.wait,
       input: input,
     );
@@ -187,7 +211,7 @@ void main() {
     final input = FakeInput();
     final engine = PracticeEngine(
       song: twoNoteSong(),
-      track: 0,
+      tracks: {0},
       mode: PracticeMode.continuous,
       input: input,
     );
@@ -211,7 +235,7 @@ void main() {
     final input = FakeInput();
     final engine = PracticeEngine(
       song: twoNoteSong(),
-      track: 0,
+      tracks: {0},
       mode: PracticeMode.continuous,
       input: input,
     );
@@ -234,7 +258,7 @@ void main() {
     final input = FakeInput();
     final engine = PracticeEngine(
       song: twoNoteSong(),
-      track: 0,
+      tracks: {0},
       mode: PracticeMode.continuous,
       input: input,
     );
@@ -256,7 +280,7 @@ void main() {
     final input = FakeInput();
     final engine = PracticeEngine(
       song: twoNoteSong(),
-      track: 0,
+      tracks: {0},
       mode: PracticeMode.continuous,
       input: input,
     );
@@ -285,7 +309,7 @@ void main() {
     final input = FakeInput();
     final engine = PracticeEngine(
       song: chordSong,
-      track: 0,
+      tracks: {0},
       mode: PracticeMode.wait,
       input: input,
     );
@@ -309,7 +333,7 @@ void main() {
     final input2 = FakeInput();
     final engine2 = PracticeEngine(
       song: chordSong,
-      track: 0,
+      tracks: {0},
       mode: PracticeMode.wait,
       input: input2,
     );
@@ -326,7 +350,7 @@ void main() {
     final input = FakeInput();
     final engine = PracticeEngine(
       song: twoNoteSong(),
-      track: 0,
+      tracks: {0},
       mode: PracticeMode.continuous,
       input: input,
     );
@@ -358,7 +382,7 @@ void main() {
     final input = FakeInput(exact: true);
     final engine = PracticeEngine(
       song: chordSong,
-      track: 0,
+      tracks: {0},
       mode: PracticeMode.wait,
       input: input,
     );
@@ -398,7 +422,7 @@ void main() {
     final input = FakeInput();
     final engine = PracticeEngine(
       song: twoNoteSong(),
-      track: 0,
+      tracks: {0},
       mode: PracticeMode.continuous,
       input: input,
     );
@@ -416,7 +440,7 @@ void main() {
     final input = FakeInput();
     final engine = PracticeEngine(
       song: twoNoteSong(),
-      track: 0,
+      tracks: {0},
       mode: PracticeMode.wait,
       input: input,
     );
@@ -433,7 +457,7 @@ void main() {
     final input = FakeInput();
     final engine = PracticeEngine(
       song: twoNoteSong(),
-      track: 0,
+      tracks: {0},
       mode: PracticeMode.wait,
       input: input,
     );
@@ -446,7 +470,7 @@ void main() {
     final strictInput = FakeInput();
     final strict = PracticeEngine(
       song: twoNoteSong(),
-      track: 0,
+      tracks: {0},
       mode: PracticeMode.wait,
       input: strictInput,
       octaveStrict: true,
@@ -460,7 +484,7 @@ void main() {
     final input = FakeInput();
     final engine = PracticeEngine(
       song: twoNoteSong(),
-      track: 0,
+      tracks: {0},
       mode: PracticeMode.continuous,
       input: input,
     );
@@ -480,7 +504,7 @@ void main() {
     final input = FakeInput();
     final engine = PracticeEngine(
       song: twoNoteSong(),
-      track: 0,
+      tracks: {0},
       mode: PracticeMode.wait,
       input: input,
     );
@@ -499,7 +523,7 @@ void main() {
     final input = FakeInput();
     final engine = PracticeEngine(
       song: twoNoteSong(),
-      track: 0,
+      tracks: {0},
       mode: PracticeMode.wait,
       input: input,
     );
@@ -511,7 +535,12 @@ void main() {
     expect(engine.misses, 0);
     engine.tick(10000);
     expect(engine.finished, true);
-    expect(engine.hits, 0); // nothing judged
+    // Nothing is judged: no misses and no score. Notes do get marked hit as
+    // the clock passes them, which is what lights the falling blocks and
+    // advances the cursor, so `hits` is internal bookkeeping here rather
+    // than a claim that the player played anything.
+    expect(engine.score, 0);
+    expect(engine.misses, 0);
   });
 
   test('turning listen off rewinds instead of bulk-judging missed notes',
@@ -519,7 +548,7 @@ void main() {
     final input = FakeInput();
     final engine = PracticeEngine(
       song: twoNoteSong(),
-      track: 0,
+      tracks: {0},
       mode: PracticeMode.continuous,
       input: input,
     );
@@ -539,7 +568,7 @@ void main() {
     final input = FakeInput();
     final engine = PracticeEngine(
       song: twoNoteSong(),
-      track: 0,
+      tracks: {0},
       mode: PracticeMode.continuous,
       input: input,
     );
@@ -551,5 +580,78 @@ void main() {
     await input.play(61); // fat-finger a semitone off: NOT a harmonic
     expect(engine.streak, 0); // real wrong note: counts
     expect(engine.wrongPitches, {61});
+  });
+
+  test('listen mode marks notes as hit as they pass, cursor advances',
+      () async {
+    final song = Song(
+      title: 't',
+      tracks: const [SongTrack(index: 0, name: 'melody', noteCount: 4)],
+      notes: const [
+        NoteEvent(pitch: 60, startMs: 1000, durationMs: 400, track: 0),
+        NoteEvent(pitch: 62, startMs: 1500, durationMs: 400, track: 0),
+        NoteEvent(pitch: 64, startMs: 2000, durationMs: 400, track: 0),
+        NoteEvent(pitch: 65, startMs: 2500, durationMs: 400, track: 0),
+      ],
+    );
+    final input = FakeInput();
+    final engine = PracticeEngine(
+      song: song,
+      tracks: {0},
+      mode: PracticeMode.wait,
+      input: input,
+    );
+    engine.setListen(true);
+    await engine.start();
+
+    // Run the clock past every note. Starting from lead-in (-2500),
+    // tick past the last note (2500) plus a bit. Lead-in 2500ms +
+    // song to 2900ms = 5400ms total.
+    engine.tick(5500);
+    expect(engine.positionMs, greaterThan(2500));
+    expect(engine.noteStates[0], NoteState.hit);
+    expect(engine.noteStates[1], NoteState.hit);
+    expect(engine.noteStates[2], NoteState.hit);
+    expect(engine.noteStates[3], NoteState.hit);
+    // Cursor has advanced so expectedPitches is not frozen
+    expect(engine.expectedPitches, isEmpty);
+  });
+
+  test('toggling listen off rewinds and resets hits counter', () async {
+    final input = FakeInput();
+    final engine = PracticeEngine(
+      song: twoNoteSong(),
+      tracks: {0},
+      mode: PracticeMode.wait,
+      input: input,
+    );
+    engine.setListen(true);
+    await engine.start();
+
+    // Run past both notes: lead-in 2500ms + song to 2100ms = 4600ms total
+    engine.tick(4600);
+    expect(engine.noteStates[0], NoteState.hit);
+    expect(engine.noteStates[1], NoteState.hit);
+
+    engine.setListen(false); // toggle off: rewind and reset
+    expect(engine.positionMs, -2500);
+    expect(engine.noteStates[0], NoteState.upcoming);
+    expect(engine.noteStates[1], NoteState.upcoming);
+  });
+
+  test('input startup failure records an error but does not throw', () async {
+    final engine = PracticeEngine(
+      song: twoNoteSong(),
+      tracks: {0},
+      mode: PracticeMode.wait,
+      input: ThrowingInput(),
+    );
+
+    // start() must not throw even though input.start() does
+    await engine.start();
+
+    expect(engine.inputError, isNotNull);
+    expect(engine.inputError, contains('microphone permission denied'));
+    expect(engine.running, true);
   });
 }

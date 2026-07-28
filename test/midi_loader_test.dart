@@ -164,4 +164,93 @@ void main() {
       );
     });
   });
+
+  group('MidiLoader.load Format 0 with multiple channels', () {
+    /// Builds a format-0 SMF fixture with one track chunk carrying notes on
+    /// two different channels with different ProgramChanges:
+    /// - Channel 0: program 0 (piano), note at pitch 60 (C4)
+    /// - Channel 1: program 33 (acoustic bass), note at pitch 36 (C2)
+    // ignore: no_leading_underscores_for_local_identifiers
+    Uint8List buildFormat0Fixture() {
+      final mixedTrack = <MidiEvent>[
+        TrackNameEvent()
+          ..deltaTime = 0
+          ..text = 'Mixed',
+        ProgramChangeMidiEvent()
+          ..deltaTime = 0
+          ..channel = 0
+          ..programNumber = 0, // Piano
+        ProgramChangeMidiEvent()
+          ..deltaTime = 0
+          ..channel = 1
+          ..programNumber = 33, // Acoustic Bass
+        NoteOnEvent()
+          ..deltaTime = 0
+          ..noteNumber = 60
+          ..velocity = 100
+          ..channel = 0, // Channel 0 note start
+        NoteOnEvent()
+          ..deltaTime = 0
+          ..noteNumber = 36
+          ..velocity = 100
+          ..channel = 1, // Channel 1 note start
+        NoteOffEvent()
+          ..deltaTime = 480
+          ..noteNumber = 60
+          ..velocity = 64
+          ..channel = 0, // Channel 0 note end
+        NoteOffEvent()
+          ..deltaTime = 0
+          ..noteNumber = 36
+          ..velocity = 64
+          ..channel = 1, // Channel 1 note end
+        EndOfTrackEvent()..deltaTime = 0,
+      ];
+
+      final midiFile = MidiFile(
+        [mixedTrack],
+        MidiHeader(format: 0, numTracks: 1, ticksPerBeat: _ticksPerBeat),
+      );
+
+      final bytes = MidiWriter().writeMidiToBuffer(midiFile);
+      return Uint8List.fromList(bytes);
+    }
+
+    late Uint8List fixture;
+
+    setUp(() {
+      fixture = buildFormat0Fixture();
+    });
+
+    test('splits a single track with multiple channels into separate SongTracks', () {
+      final song = MidiLoader.load(fixture);
+
+      // Should have 2 tracks (one per channel).
+      expect(song.tracks, hasLength(2));
+
+      // First track should be for channel 0 with piano program.
+      expect(song.tracks[0].name, 'Mixed (ch 1)'); // 1-based channel
+      expect(song.tracks[0].program, 0); // Piano
+      expect(song.tracks[0].noteCount, 1);
+
+      // Second track should be for channel 1 with acoustic bass program.
+      expect(song.tracks[1].name, 'Mixed (ch 2)'); // 1-based channel
+      expect(song.tracks[1].program, 33); // Acoustic Bass
+      expect(song.tracks[1].noteCount, 1);
+    });
+
+    test('assigns notes to the correct track based on their channel', () {
+      final song = MidiLoader.load(fixture);
+
+      expect(song.notes, hasLength(2));
+
+      // Channel 0 note should point to track 0.
+      final note0 = song.notes.firstWhere((n) => n.pitch == 60);
+      expect(note0.track, 0);
+
+      // Channel 1 note should point to track 1.
+      final note1 = song.notes.firstWhere((n) => n.pitch == 36);
+      expect(note1.track, 1);
+    });
+  });
 }

@@ -225,6 +225,11 @@ class MicNoteDetector extends NoteInput {
     await _processingChain;
   }
 
+  @override
+  Future<void> dispose() async {
+    if (!_controller.isClosed) await _controller.close();
+  }
+
   void _resetState() {
     _samples.clear();
     _leftoverByte = null;

@@ -21,7 +21,20 @@ class PracticeResult {
 
 class PracticePage extends StatefulWidget {
   final Song song;
+
+  /// The practiced track. When the song has separate hand tracks this is the
+  /// right hand.
   final int track;
+
+  /// The left-hand track for songs that split the hands across two tracks,
+  /// null for ordinary single-track songs. Fixed at song select; [hands] is
+  /// what changes during a session.
+  final int? leftTrack;
+
+  /// Which hand(s) are currently being practiced. Ignored when [leftTrack]
+  /// is null, since there is only one hand to play.
+  final Hands hands;
+
   final PracticeMode mode;
   final Settings settings;
 
@@ -33,10 +46,39 @@ class PracticePage extends StatefulWidget {
       {super.key,
       required this.song,
       required this.track,
+      this.leftTrack,
+      this.hands = Hands.both,
       required this.mode,
       this.octaveStrict,
       Settings? settings})
       : settings = settings ?? Settings();
+
+  /// The tracks actually being practiced right now, i.e. drawn as falling
+  /// notes and judged. Everything else in the song becomes accompaniment.
+  Set<int> get practicedTracks {
+    final left = leftTrack;
+    if (left == null) return {track};
+    return switch (hands) {
+      Hands.left => {left},
+      Hands.right => {track},
+      Hands.both => {track, left},
+    };
+  }
+
+  /// The hand track the player deselected, or null when both hands (or a
+  /// single-track song) are in play. It is accompaniment like any other
+  /// unplayed track, so it still backs you while you practice the other
+  /// hand, but listen mode leaves it out: picking one hand means you want
+  /// to hear that hand on its own.
+  int? get deselectedHand {
+    final left = leftTrack;
+    if (left == null) return null;
+    return switch (hands) {
+      Hands.left => track,
+      Hands.right => left,
+      Hands.both => null,
+    };
+  }
 
   @override
   State<PracticePage> createState() => _PracticePageState();
@@ -48,9 +90,11 @@ class _PracticePageState extends State<PracticePage>
   late final Ticker _ticker;
   Duration _lastElapsed = Duration.zero;
 
-  /// Sounding notes we started: (endMs, program, pitch), released when the
-  /// clock passes their end (or on rewind/dispose).
-  final List<(int, int, int)> _activeNotes = [];
+  /// Sounding notes we started: (endMs, program, pitch, isPracticed).
+  /// Released when the clock passes their end (or on rewind/dispose).
+  /// Carries whether the note is from a practiced track or accompaniment,
+  /// so listen mode can light the keyboard from practiced notes only.
+  final List<(int, int, int, bool)> _activeNotes = [];
   late final Map<int, int> _trackPrograms = {
     for (final t in widget.song.tracks) t.index: t.program
   };
@@ -83,19 +127,21 @@ class _PracticePageState extends State<PracticePage>
     // instead of widening the keyboard past its real key count.
     final song = switch (widget.settings.keyboard) {
       KeyboardSize.auto => widget.song,
-      KeyboardSize.k61 => widget.song.foldTrackIntoRange(widget.track, 36, 96),
-      KeyboardSize.k88 => widget.song.foldTrackIntoRange(widget.track, 21, 108),
+      KeyboardSize.k61 => widget.song.foldTracksIntoRange(widget.practicedTracks, 36, 96),
+      KeyboardSize.k88 => widget.song.foldTracksIntoRange(widget.practicedTracks, 21, 108),
     };
     _engine = PracticeEngine(
       song: song,
-      track: widget.track,
+      tracks: widget.practicedTracks,
       mode: widget.mode,
       input: _input,
       octaveStrict: widget.octaveStrict ?? widget.settings.octaveStrict,
     );
+    // Every track not currently practiced, sorted by startMs - sounded as
+    // accompaniment when enabled, never drawn (would clutter the practice track).
     _otherNotes = [
       for (final n in widget.song.notes)
-        if (n.track != widget.track) n
+        if (!widget.practicedTracks.contains(n.track)) n
     ];
     // Metronome: GM woodblock through the already-loaded soundfont
     // (high on the bar's first beat, low otherwise).
@@ -143,7 +189,7 @@ class _PracticePageState extends State<PracticePage>
   void _autoPlay() {
     final pos = _engine.positionMs;
     if (pos < _lastAutoPos) {
-      // Rewound (A–B loop / replay): rewind the cursors, silence the rest.
+      // Rewound (A-B loop / replay): rewind the cursors, silence the rest.
       _otherCursor = _rewound(_otherNotes, pos);
       _ownCursor = _rewound(_engine.notes, pos);
       _releaseAllNotes();
@@ -151,9 +197,9 @@ class _PracticePageState extends State<PracticePage>
     _lastAutoPos = pos;
     final active = _engine.running && !_engine.finished;
 
-    // Release notes whose written duration has elapsed.
+    // Release notes whose written duration has elapsed, or when paused.
     _activeNotes.removeWhere((a) {
-      if (a.$1 > pos) return false;
+      if (a.$1 > pos && active) return false;
       MidiSynth.instance.noteOff(a.$2, a.$3);
       return true;
     });
@@ -171,9 +217,15 @@ class _PracticePageState extends State<PracticePage>
     while (_otherCursor < _otherNotes.length &&
         _otherNotes[_otherCursor].startMs <= pos) {
       final n = _otherNotes[_otherCursor++];
-      // Listen mode always plays the full arrangement, toggle or not.
+      // Listen mode plays the full arrangement, toggle or not, with one
+      // exception: the hand you deselected stays silent. Picking a single
+      // hand means you want to hear that hand on its own, so playing the
+      // other one back at you defeats the point.
+      final audible = _engine.listen
+          ? n.track != widget.deselectedHand
+          : _accompany;
       if (active &&
-          (_accompany || _engine.listen) &&
+          audible &&
           !expectedClasses.contains(n.pitch % 12)) {
         _sound(n, quiet: micLive && !_engine.listen);
       }
@@ -182,18 +234,18 @@ class _PracticePageState extends State<PracticePage>
     while (_ownCursor < _engine.notes.length &&
         _engine.notes[_ownCursor].startMs <= pos) {
       final n = _engine.notes[_ownCursor++];
-      if (active && _engine.listen) _sound(n);
+      if (active && _engine.listen) _sound(n, isPracticed: true);
     }
   }
 
-  void _sound(NoteEvent n, {bool quiet = false}) {
+  void _sound(NoteEvent n, {bool quiet = false, bool isPracticed = false}) {
     final program = _trackPrograms[n.track] ?? 0;
     // Quiet: don't bury the player's piano in the mic signal - the phone
     // plays and listens at once.
     final velocity = quiet ? (n.velocity * 0.6).round() : n.velocity;
     MidiSynth.instance.noteOn(program, n.pitch, velocity);
     if (!_input.midiActive) _engine.noteAutoPlayed(n.pitch);
-    _activeNotes.add((n.endMs, program, n.pitch));
+    _activeNotes.add((n.endMs, program, n.pitch, isPracticed));
   }
 
   void _releaseAllNotes() {
@@ -223,6 +275,18 @@ class _PracticePageState extends State<PracticePage>
     _engine.dispose();
     _releaseAllNotes();
     super.dispose();
+  }
+
+  /// Compute which pitches should light the keyboard.
+  /// In listen mode, light only practiced notes from the app's playback.
+  /// Outside listen mode, light player input and microphone sustain feedback.
+  Set<int> _litPitches() {
+    if (_engine.listen) {
+      // Light only notes the app is actively sounding from the practiced track.
+      return {for (final a in _activeNotes) if (a.$4) a.$3};
+    }
+    // Normal mode: player input plus sustain feedback from the microphone.
+    return _engine.pressedPitches.union(_engine.soundingPitches);
   }
 
   (int, int) _pitchRange() {
@@ -272,6 +336,8 @@ class _PracticePageState extends State<PracticePage>
                         positionMs: _engine.positionMs,
                         layout: layout,
                         showNoteNames: widget.settings.showNoteNames,
+                        leftTracks: widget.leftTrack != null ? {widget.leftTrack!} : const {},
+                        beats: widget.song.beats,
                       ),
                     ),
                     SizedBox(
@@ -280,10 +346,7 @@ class _PracticePageState extends State<PracticePage>
                       child: PianoKeyboard(
                         layout: layout,
                         expected: _engine.expectedPitches,
-                        // Sustained notes stay lit for as long as the mic
-                        // still hears them ringing.
-                        pressed: _engine.pressedPitches
-                            .union(_engine.soundingPitches),
+                        pressed: _litPitches(),
                         wrong: _engine.wrongPitches,
                         octaveShift: widget.settings.octaveShift,
                       ),
@@ -291,6 +354,7 @@ class _PracticePageState extends State<PracticePage>
                   ],
                 ),
                 _hud(context),
+                _inputErrorBanner(),
                 _heardIndicator(),
                 if (_stuck) _stuckPanel() else _almostHint(),
                 if (_engine.positionMs < 0 && _engine.running) _countIn(),
@@ -300,6 +364,60 @@ class _PracticePageState extends State<PracticePage>
           },
         );
       }),
+    );
+  }
+
+  /// Input startup error: microphone permission denied or hardware failure.
+  /// Non-blocking banner suggesting Settings mic test or USB MIDI cable.
+  Widget _inputErrorBanner() {
+    final error = _engine.inputError;
+    if (error == null) return const SizedBox.shrink();
+    return SafeArea(
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Container(
+            margin: const EdgeInsets.symmetric(horizontal: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            decoration: BoxDecoration(
+              color: Colors.amber.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.amberAccent.withValues(alpha: 0.4)),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.warning_amber, color: Colors.amberAccent, size: 20),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Microphone could not start',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Try checking microphone permission in Settings or connect a USB MIDI keyboard',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Colors.white60,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -439,75 +557,7 @@ class _PracticePageState extends State<PracticePage>
               onPressed: _restart,
               icon: const Icon(Icons.replay, color: Colors.white70),
             ),
-            if (_engine.hasBeats)
-              IconButton(
-                tooltip: 'Metronome',
-                onPressed: () {
-                  setState(() => _engine.metronomeOn = !_engine.metronomeOn);
-                  _toast(_engine.metronomeOn
-                      ? 'Metronome on'
-                      : 'Metronome off');
-                },
-                icon: Icon(Icons.timer_outlined,
-                    color: _engine.metronomeOn
-                        ? Colors.cyanAccent
-                        : Colors.white30),
-              ),
-            IconButton(
-              tooltip: 'Listen (the app plays the song)',
-              onPressed: () {
-                setState(() {
-                  _engine.setListen(!_engine.listen);
-                });
-                _toast(_engine.listen
-                    ? 'Listen mode - the app plays the song'
-                    : 'Your turn - restarting from the top');
-              },
-              icon: Icon(Icons.headphones,
-                  color:
-                      _engine.listen ? Colors.cyanAccent : Colors.white30),
-            ),
-            if (_otherNotes.isNotEmpty)
-              IconButton(
-                tooltip: 'Play the other instruments',
-                onPressed: () {
-                  setState(() => _accompany = !_accompany);
-                  _toast(_accompany
-                      ? 'Other instruments on'
-                      : 'Other instruments off');
-                },
-                icon: Icon(Icons.piano,
-                    color: _accompany ? Colors.cyanAccent : Colors.white30),
-              ),
-            IconButton(
-              tooltip: 'Practice a section on repeat',
-              onPressed: _openSectionPicker,
-              icon: Icon(Icons.repeat,
-                  color: _engine.loopEndMs != null
-                      ? Colors.cyanAccent
-                      : Colors.white30),
-            ),
-            TextButton(
-              onPressed: () {
-                setState(() {
-                  _engine.speed = switch (_engine.speed) {
-                    1.0 => 0.5,
-                    0.5 => 0.75,
-                    _ => 1.0,
-                  };
-                });
-                _toast('Speed ${(_engine.speed * 100).round()}%');
-              },
-              child: Text(
-                '${(_engine.speed * 100).round()}%',
-                style: TextStyle(
-                  fontWeight: FontWeight.w600,
-                  color: _engine.speed == 1.0
-                      ? Colors.white30
-                      : Colors.cyanAccent,
-                ),
-              ),
-            ),
+            if (widget.leftTrack != null) _handSelector(),
             const Spacer(),
             _inputChip(),
             const SizedBox(width: 8),
@@ -521,8 +571,307 @@ class _PracticePageState extends State<PracticePage>
               if (_engine.streak > 1)
                 _chip('${_engine.streak}×', Icons.local_fire_department),
             ],
+            IconButton(
+              onPressed: () => _openSettingsSheet(context),
+              icon: const Icon(Icons.tune, color: Colors.white70),
+            ),
           ],
         ),
+      ),
+    );
+  }
+
+  static String _handLabel(Hands h) => switch (h) {
+        Hands.left => 'Left hand',
+        Hands.right => 'Right hand',
+        Hands.both => 'Both hands',
+      };
+
+  /// Which hand(s) to practice, for songs whose hands live on two tracks.
+  /// Carries its current value as text: this row is exactly where the
+  /// "I can't remember what the icons do" complaint came from, and the
+  /// selector is useless if you can't see which hand you are on.
+  Widget _handSelector() {
+    return PopupMenuButton<Hands>(
+      tooltip: 'Which hand to practice',
+      onSelected: (hand) {
+        if (hand == widget.hands) return; // no-op: don't restart for nothing
+        _toast('${_handLabel(hand)} - restarting from the top');
+        _restart(newHands: hand);
+      },
+      itemBuilder: (context) => [
+        for (final h in Hands.values)
+          CheckedPopupMenuItem(
+            value: h,
+            checked: widget.hands == h,
+            child: Text(_handLabel(h)),
+          ),
+      ],
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          const Icon(Icons.back_hand, color: Colors.white70, size: 20),
+          const SizedBox(width: 6),
+          Text(
+            _handLabel(widget.hands),
+            style: const TextStyle(
+                color: Colors.white70, fontWeight: FontWeight.w600),
+          ),
+          const Icon(Icons.arrow_drop_down, color: Colors.white38, size: 20),
+        ]),
+      ),
+    );
+  }
+
+  /// Settings bottom sheet with metronome, listen, other instruments, loop
+  /// section, and speed controls. Opening pauses the session if running, and
+  /// closing resumes it only if it was running before. Restart lives in the
+  /// top bar instead: it is a one-tap action, not a setting.
+  Future<void> _openSettingsSheet(BuildContext context) async {
+    final wasRunning = _engine.running;
+    if (wasRunning) _engine.pauseResume();
+
+    await showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF16203A),
+      isScrollControlled: true,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setSheetState) => SafeArea(
+          // Landscape leaves very little height, so the rows scroll rather
+          // than overflow, and the sheet never swallows the whole screen.
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.of(context).size.height * 0.85,
+            ),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(8, 14, 8, 12),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Practice settings',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 8),
+                  if (_engine.hasBeats)
+                    _settingsToggleRow(
+                      icon: Icons.timer_outlined,
+                      title: 'Metronome',
+                      subtitle: 'Play a click track with the song',
+                      value: _engine.metronomeOn,
+                      onChanged: (val) {
+                        setSheetState(() {
+                          _engine.metronomeOn = val;
+                          setState(() {});
+                        });
+                        _toast(val ? 'Metronome on' : 'Metronome off');
+                      },
+                    ),
+                  _settingsToggleRow(
+                    icon: Icons.headphones,
+                    title: 'Listen',
+                    subtitle:
+                        'Let the app play the song while you follow along',
+                    value: _engine.listen,
+                    onChanged: (val) {
+                      setSheetState(() {
+                        _engine.setListen(val);
+                        setState(() {});
+                      });
+                      _toast(val
+                          ? 'Listen mode - the app plays the song'
+                          : 'Your turn - restarting from the top');
+                    },
+                  ),
+                  if (_otherNotes.isNotEmpty)
+                    _settingsToggleRow(
+                      icon: Icons.piano,
+                      title: 'Other instruments',
+                      subtitle: 'Play accompaniment with your practice notes',
+                      value: _accompany,
+                      onChanged: (val) {
+                        setSheetState(() {
+                          _accompany = val;
+                          setState(() {});
+                        });
+                        _toast(val
+                            ? 'Other instruments on'
+                            : 'Other instruments off');
+                      },
+                    ),
+                  _settingsRow(
+                    icon: Icons.repeat,
+                    title: 'Practice a section',
+                    subtitle: 'Loop a part of the song to repeat it',
+                    trailing: _engine.loopEndMs != null
+                        ? Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: Colors.cyanAccent.withValues(alpha: 0.2),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: const Text(
+                              'Active',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Colors.cyanAccent,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          )
+                        : null,
+                    onTap: () {
+                      Navigator.pop(context);
+                      _openSectionPicker();
+                    },
+                  ),
+                  _settingsSpeedRow(),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    if (wasRunning && mounted) _engine.pauseResume();
+  }
+
+  Widget _settingsRow({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    Widget? trailing,
+    VoidCallback? onTap,
+  }) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          // Row-level padding rather than sheet-level, so the tap ripple
+          // reaches the edges instead of stopping short of them.
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+          child: Row(
+            children: [
+              Icon(icon, size: 24, color: Colors.cyanAccent),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Colors.white60,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              // ignore: use_null_aware_elements
+              if (trailing != null) trailing,
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _settingsToggleRow({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required bool value,
+    required ValueChanged<bool> onChanged,
+  }) {
+    return _settingsRow(
+      icon: icon,
+      title: title,
+      subtitle: subtitle,
+      trailing: Switch(
+        value: value,
+        onChanged: onChanged,
+        activeThumbColor: Colors.cyanAccent,
+        inactiveThumbColor: Colors.white30,
+        inactiveTrackColor: Colors.white10,
+      ),
+    );
+  }
+
+  Widget _settingsSpeedRow() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.speed, size: 24, color: Colors.cyanAccent),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Speed',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    const Text(
+                      'Practice at a slower tempo to build muscle memory',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Colors.white60,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              for (final speed in [0.5, 0.75, 1.0])
+                Padding(
+                  padding: const EdgeInsets.only(left: 8),
+                  child: TextButton(
+                    onPressed: () {
+                      setState(() => _engine.speed = speed);
+                      _toast('Speed ${(speed * 100).round()}%');
+                    },
+                    style: TextButton.styleFrom(
+                      backgroundColor: _engine.speed == speed
+                          ? Colors.cyanAccent.withValues(alpha: 0.2)
+                          : Colors.white10,
+                      foregroundColor: _engine.speed == speed
+                          ? Colors.cyanAccent
+                          : Colors.white70,
+                    ),
+                    child: Text('${(speed * 100).round()}%'),
+                  ),
+                ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -645,12 +994,14 @@ class _PracticePageState extends State<PracticePage>
   }
 
   /// Full session reset: same song, track, mode, and settings.
-  void _restart() {
+  void _restart({Hands? newHands}) {
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(
         builder: (_) => PracticePage(
             song: widget.song,
             track: widget.track,
+            leftTrack: widget.leftTrack,
+            hands: newHands ?? widget.hands,
             mode: widget.mode,
             octaveStrict: widget.octaveStrict,
             settings: widget.settings),

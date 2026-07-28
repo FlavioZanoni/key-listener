@@ -25,6 +25,10 @@ abstract class NoteInput {
 
   Future<void> stop();
 
+  /// Releases resources held for the lifetime of this input (its stream
+  /// controller). Unlike [stop], an input cannot be restarted after this.
+  Future<void> dispose() async {}
+
   /// Score-informed hint: the pitches the game currently expects. Inputs
   /// that can use it (harmonic verification) override this; others ignore it.
   void setExpected(Set<int> pitches) {}

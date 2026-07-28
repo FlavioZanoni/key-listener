@@ -7,13 +7,14 @@ No subscription, no account, no ads. Your keyboard, your MIDI files, your phone.
 ## Features
 
 - **Falling-notes view** for any standard MIDI file, with the track you choose rendered on screen while the rest of the arrangement plays as accompaniment
+- **Two-hand songs**: many arrangements put the left and right hand on separate tracks. Flip on "Two hands" in song select, pick a track for each, and both fall together in different colours. A hand selector in the practice screen switches between left, right, and both at any time; the hand you are not playing keeps playing as accompaniment
 - **Real instrument sounds** through a bundled General MIDI soundfont, so songs sound like the actual music (velocities, instruments, and note durations from the file are respected)
 - **Two practice modes**: wait mode (the song pauses until you play the right notes) and continuous mode (scored with timing grades, streaks, and a results screen)
 - **Two ways to hear you play**:
   - **USB MIDI** (recommended): connect your keyboard's USB port to your phone and detection is instant and exact. Plug in mid-session and the app switches over automatically.
   - **Microphone**: score-informed pitch detection (FFT harmonic verification of the expected notes plus a general pitch tracker for wrong-note feedback), with a built-in calibration flow
 - **Listen mode** that plays the full arrangement so you can hear how the piece should go
-- **Practice tools**: A-B looping, playback speed (50/75/100%), metronome, restart, count-in
+- **Practice tools** behind one labelled settings sheet, so nothing depends on remembering what an icon meant: A-B looping, playback speed (50/75/100%), metronome, restart, count-in
 - **Built-in lessons** with progress tracking, covering note reading, both hands, rhythm, and octaves
 - **Keyboard size setting** (61-key, 88-key, or auto). With a fixed size the app never draws extra keys; notes your instrument cannot reach are folded into range by octaves
 - Octave-lenient matching by default, so a song written outside your keyboard's range is still playable
@@ -22,7 +23,7 @@ No subscription, no account, no ads. Your keyboard, your MIDI files, your phone.
 
 1. Install the APK from the [releases page](../../releases), or build from source (below).
 2. Open the app and pick a `.mid` file from your phone.
-3. Choose the track you want to learn (for most piano arrangements that is the piano or melody track).
+3. Choose the track you want to learn (for most piano arrangements that is the piano or melody track). Tracks are listed per instrument, so files that pack several instruments into one track chunk still let you pick just yours.
 4. Pick wait mode to learn, continuous mode to test yourself, or the headphones button to just listen.
 
 ### Connecting your keyboard over USB MIDI (recommended)

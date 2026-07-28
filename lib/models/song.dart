@@ -1,3 +1,6 @@
+/// Which hand(s) the player is currently practicing.
+enum Hands { left, right, both }
+
 /// A single note in a song, in absolute wall-clock time.
 class NoteEvent {
   final int pitch; // MIDI note number (60 = middle C)
@@ -65,20 +68,27 @@ class Song {
   List<NoteEvent> notesOfTrack(int track) =>
       notes.where((n) => n.track == track).toList();
 
-  /// Copy of this song with [track]'s notes octave-shifted into [lo]..[hi]
+  /// Union of all notes from the specified tracks, sorted by startMs.
+  List<NoteEvent> notesOfTracks(Set<int> tracks) {
+    final result = notes.where((n) => tracks.contains(n.track)).toList();
+    result.sort((a, b) => a.startMs.compareTo(b.startMs));
+    return result;
+  }
+
+  /// Copy of this song with notes from [tracks] octave-shifted into [lo]..[hi]
   /// (MIDI pitches, inclusive). Fixed keyboard sizes use this so the rendered
   /// keyboard stays its real size and no practiced note lands off-keyboard -
   /// a note the player's instrument can't reach is moved to the octave where
   /// they'd actually play it. Other tracks (audio-only accompaniment) are
   /// left untouched.
-  Song foldTrackIntoRange(int track, int lo, int hi) {
+  Song foldTracksIntoRange(Set<int> tracks, int lo, int hi) {
     return Song(
       title: title,
-      tracks: tracks,
+      tracks: this.tracks,
       beats: beats,
       notes: [
         for (final n in notes)
-          if (n.track != track || (n.pitch >= lo && n.pitch <= hi))
+          if (!tracks.contains(n.track) || (n.pitch >= lo && n.pitch <= hi))
             n
           else
             NoteEvent(

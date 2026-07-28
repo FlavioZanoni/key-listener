@@ -58,10 +58,22 @@ class Recents {
     final file = File('${dir.path}/${_fnv1a(name)}.mid');
     await file.writeAsBytes(bytes);
 
-    final updated = [
+    final all = [
       RecentSong(name, file.path),
       ...(await list()).where((r) => r.name != name),
-    ].take(_max).toList();
+    ];
+    final updated = all.take(_max).toList();
+
+    // Delete backing files that fell off the cap, unless a surviving entry
+    // still points at that path (can't happen with today's dedup-by-name,
+    // but stay safe rather than assume it forever).
+    final kept = updated.map((r) => r.path).toSet();
+    for (final dropped in all.skip(_max)) {
+      if (kept.contains(dropped.path)) continue;
+      try {
+        await File(dropped.path).delete();
+      } catch (_) {} // housekeeping only: a failed delete must not break add
+    }
 
     await (await _index()).writeAsString(
         jsonEncode([for (final r in updated) {'name': r.name, 'path': r.path}]));

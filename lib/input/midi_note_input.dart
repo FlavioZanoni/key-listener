@@ -82,6 +82,11 @@ class MidiNoteInput extends NoteInput {
     _sounding.clear();
   }
 
+  @override
+  Future<void> dispose() async {
+    if (!_controller.isClosed) await _controller.close();
+  }
+
   /// Minimal MIDI stream parser: note-on/off with running status support.
   /// ponytail: a message split across packets is dropped - USB MIDI
   /// delivers whole messages per packet in practice.
