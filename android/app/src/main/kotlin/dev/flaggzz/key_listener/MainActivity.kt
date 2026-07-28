@@ -3,6 +3,7 @@ package dev.flaggzz.key_listener
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -13,6 +14,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        configureScreen(flutterEngine)
         pendingUri = intentUri(intent)
         channel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
@@ -36,6 +38,29 @@ class MainActivity : FlutterActivity() {
                     }
                     else -> result.notImplemented()
                 }
+            }
+        }
+    }
+
+    /// Playing the piano means both hands are on the keyboard, not the
+    /// phone, so the display would otherwise time out mid-song. Android's
+    /// own window flag rather than a wakelock package: it needs no
+    /// permission and dies with the activity, so the screen can never be
+    /// left pinned on by a crash.
+    private fun configureScreen(flutterEngine: FlutterEngine) {
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "key_listener/screen"
+        ).setMethodCallHandler { call, result ->
+            if (call.method == "keepAwake") {
+                if (call.arguments == true) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+                result.success(null)
+            } else {
+                result.notImplemented()
             }
         }
     }

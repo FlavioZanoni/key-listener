@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 
 import '../audio/midi_synth.dart';
 import '../engine/practice_engine.dart';
@@ -149,6 +150,20 @@ class _PracticePageState extends State<PracticePage>
         .percussion(accent ? 76 : 77, velocity: accent ? 127 : 100);
     _ticker = createTicker(_onTick)..start();
     _engine.start();
+    _keepAwake(true);
+  }
+
+  /// Holds the display on for the whole session. Both hands are on the
+  /// piano, so nothing touches the screen and Android's timeout would
+  /// otherwise black it out mid-song.
+  // ponytail: held for the session rather than released on pause. Pausing
+  // and walking away leaves the screen lit until you back out, which costs
+  // battery but never costs you the song.
+  void _keepAwake(bool on) {
+    const channel = MethodChannel('key_listener/screen');
+    // Unsupported host (tests, desktop): a screen that dims is not worth
+    // failing a practice session over.
+    channel.invokeMethod<void>('keepAwake', on).catchError((_) {});
   }
 
   double _prevPosMs = double.negativeInfinity;
@@ -271,6 +286,7 @@ class _PracticePageState extends State<PracticePage>
 
   @override
   void dispose() {
+    _keepAwake(false);
     _ticker.dispose();
     _engine.dispose();
     _releaseAllNotes();
